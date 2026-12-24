@@ -40,10 +40,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -721,22 +723,18 @@ private fun ConfirmButton(
     val background = if (enabled) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        Color.Transparent
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
     }
     val tint = if (enabled) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-    }
-    val shapeModifier = if (enabled) {
-        Modifier.skeuoRaised(background, CircleShape)
-    } else {
-        Modifier.clip(CircleShape)
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f)
     }
     Box(
         modifier = Modifier
             .size(42.dp)
-            .then(shapeModifier)
+            .skeuoRaised(background, CircleShape, if (enabled) 1f else 0.5f)
+            .skeuoFrame(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -758,16 +756,25 @@ private fun CompactIconButton(
     val container = if (enabled) {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
     } else {
-        Color.Transparent
+        // Keep a visible muted disc so disabled paging buttons never melt into the background.
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+    }
+    val contentTint = if (enabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f)
     }
     Box(
         modifier = Modifier
             .size(42.dp)
-            .skeuoRaised(container, CircleShape, 0.75f)
+            .skeuoRaised(container, CircleShape, if (enabled) 0.75f else 0.5f)
+            .skeuoFrame(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        content()
+        CompositionLocalProvider(LocalContentColor provides contentTint) {
+            content()
+        }
     }
 }
 
