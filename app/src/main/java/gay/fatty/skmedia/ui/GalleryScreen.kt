@@ -1,7 +1,6 @@
 package gay.fatty.skmedia.ui
 
 import android.os.Build
-import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ZoomIn
@@ -41,8 +42,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,10 +83,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.delay
 import gay.fatty.skmedia.data.AlbumPresets
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaKind
@@ -1294,7 +1296,7 @@ fun EmptyState(
 }
 
 @Composable
-fun MediaViewerDialog(
+fun MediaViewerOverlay(
     request: ViewerRequest,
     blurMedia: Boolean,
     onDismiss: () -> Unit,
@@ -1302,60 +1304,58 @@ fun MediaViewerDialog(
     val index = request.startIndex.coerceIn(0, maxOf(0, request.items.lastIndex))
     val item = request.items.getOrNull(index) ?: return
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CompactIconButton(onClick = onDismiss, enabled = true) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "关闭",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                    Text(
-                        text = item.name,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactIconButton(onClick = onDismiss, enabled = true) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "关闭",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when (item.kind) {
-                        MediaKind.IMAGE -> ZoomableImage(
+                Text(
+                    text = item.name,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                )
+            }
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (item.kind) {
+                    MediaKind.IMAGE -> ZoomableImage(
+                        path = item.path,
+                        contentDescription = item.name,
+                        blur = blurMedia,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    MediaKind.VIDEO -> if (blurMedia) {
+                        BlurredMediaImage(
                             path = item.path,
                             contentDescription = item.name,
-                            blur = blurMedia,
+                            contentScale = ContentScale.Fit,
+                            blur = true,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        MediaKind.VIDEO -> if (blurMedia) {
-                            BlurredMediaImage(
-                                path = item.path,
-                                contentDescription = item.name,
-                                contentScale = ContentScale.Fit,
-                                blur = true,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            VideoPlayer(path = item.path)
-                        }
+                    } else {
+                        VideoPlayer(path = item.path)
                     }
                 }
             }
@@ -1366,16 +1366,24 @@ fun MediaViewerDialog(
 @Composable
 private fun VideoPlayer(path: String) {
     val context = LocalContext.current
+    var isPlaying by remember(path) { mutableStateOf(true) }
+    var duration by remember(path) { mutableIntStateOf(0) }
+    var position by remember(path) { mutableIntStateOf(0) }
+    var scrubPosition by remember(path) { mutableStateOf<Float?>(null) }
     val videoView = remember(path) {
         VideoView(context).apply {
             keepScreenOn = true
-            val controller = MediaController(context)
-            controller.setAnchorView(this)
-            setMediaController(controller)
+            isFocusable = false
+            isFocusableInTouchMode = false
             setOnPreparedListener { player ->
                 player.isLooping = false
+                duration = player.duration.coerceAtLeast(0)
                 start()
-                controller.show(3000)
+                isPlaying = true
+            }
+            setOnCompletionListener {
+                isPlaying = false
+                position = duration
             }
             setVideoPath(path)
         }
@@ -1383,5 +1391,81 @@ private fun VideoPlayer(path: String) {
     DisposableEffect(videoView) {
         onDispose { runCatching { videoView.stopPlayback() } }
     }
-    AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+    LaunchedEffect(videoView, isPlaying) {
+        while (isPlaying) {
+            position = runCatching { videoView.currentPosition }.getOrDefault(0)
+            delay(500)
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            val shownPosition = scrubPosition ?: position.toFloat()
+            Slider(
+                value = shownPosition.coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
+                onValueChange = { scrubPosition = it },
+                valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                onValueChangeFinished = {
+                    scrubPosition?.let { value ->
+                        runCatching { videoView.seekTo(value.toInt()) }
+                        position = value.toInt()
+                    }
+                    scrubPosition = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        val currentlyPlaying = runCatching { videoView.isPlaying }.getOrDefault(false)
+                        if (currentlyPlaying) {
+                            runCatching { videoView.pause() }
+                            isPlaying = false
+                        } else {
+                            val atEnd = duration > 0 && position >= duration
+                            if (atEnd) {
+                                runCatching { videoView.seekTo(0) }
+                                position = 0
+                            }
+                            runCatching { videoView.start() }
+                            isPlaying = true
+                        }
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "暂停" else "播放",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Text(
+                    text = "${formatVideoTime(scrubPosition?.toInt() ?: position)} / ${formatVideoTime(duration)}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+internal fun formatVideoTime(millis: Int): String {
+    val totalSeconds = millis.coerceAtLeast(0) / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
 }

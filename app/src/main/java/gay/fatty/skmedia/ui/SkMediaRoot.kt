@@ -60,113 +60,117 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
         }
     }
 
-    BackHandler(enabled = state.screen !is Screen.Gallery || selectionMode) {
+    BackHandler(
+        enabled = viewerRequest == null && (state.screen !is Screen.Gallery || selectionMode),
+    ) {
         viewModel.goBack()
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize().skeuoAppSurface(),
-        containerColor = Color.Transparent,
-        topBar = {
-            val transparentBar = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            when (state.screen) {
-                Screen.Albums -> TopAppBar(
-                    title = { Text("相册") },
-                    actions = { RefreshAction(state.loading, viewModel::refresh) },
-                    colors = transparentBar,
-                )
-                Screen.Settings -> TopAppBar(
-                    title = { Text("设置") },
-                    colors = transparentBar,
-                )
-                Screen.Gallery, is Screen.AlbumDetail -> Unit
-            }
-        },
-        bottomBar = {
-            if (state.screen !is Screen.AlbumDetail) {
-                MainNavigationBar(
-                    current = state.screen,
-                    onSelect = viewModel::navigate,
-                )
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (state.screen) {
-                Screen.Gallery -> GalleryScreen(
-                    state = state,
-                    items = displayed,
-                    onSelectSource = viewModel::setSelectedSource,
-                    onRefresh = viewModel::refresh,
-                    onSelectPaths = viewModel::addSelection,
-                    onToggleSelect = viewModel::toggleSelection,
-                    onToggleSelectAll = viewModel::toggleSelectAll,
-                    onExitSelection = viewModel::clearSelection,
-                    onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
-                    onAssignAlbum = viewModel::assignSelectionToAlbum,
-                    onCustomAlbum = { showCustomAlbumDialog = true },
-                    onConfirmAssignments = viewModel::confirmPendingAssignments,
-                )
-                is Screen.AlbumDetail -> AlbumDetailScreen(
-                    state = state,
-                    items = displayed,
-                    onBack = viewModel::goBack,
-                    onRefresh = viewModel::refresh,
-                    onSelectPaths = viewModel::addSelection,
-                    onToggleSelect = viewModel::toggleSelection,
-                    onToggleSelectAll = viewModel::toggleSelectAll,
-                    onExitSelection = viewModel::clearSelection,
-                    onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
-                    onAssignAlbum = viewModel::assignSelectionToAlbum,
-                    onCustomAlbum = { showCustomAlbumDialog = true },
-                    onConfirmAssignments = viewModel::confirmPendingAssignments,
-                )
-                Screen.Albums -> AlbumsScreen(
-                    albums = state.albums,
-                    loading = state.loading,
-                    blurMedia = state.blurMedia,
-                    onOpen = { album -> viewModel.navigate(Screen.AlbumDetail(album.name)) },
-                    onRefresh = viewModel::refresh,
-                )
-                Screen.Settings -> SettingsScreen(
-                    state = state,
-                    onAddSource = viewModel::addSource,
-                    onRemoveSource = viewModel::removeSource,
-                    onSaveAlbumRoot = viewModel::updateAlbumRoot,
-                    onToggleBlur = viewModel::setBlurMedia,
-                    onToggleSimulatedMedia = viewModel::setSimulatedMediaEnabled,
-                    onResetSimulatedMedia = viewModel::resetSimulatedMedia,
-                )
-            }
-            if (state.moving) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                )
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().skeuoAppSurface(),
+            containerColor = Color.Transparent,
+            topBar = {
+                val transparentBar = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                when (state.screen) {
+                    Screen.Albums -> TopAppBar(
+                        title = { Text("相册") },
+                        actions = { RefreshAction(state.loading, viewModel::refresh) },
+                        colors = transparentBar,
+                    )
+                    Screen.Settings -> TopAppBar(
+                        title = { Text("设置") },
+                        colors = transparentBar,
+                    )
+                    Screen.Gallery, is Screen.AlbumDetail -> Unit
+                }
+            },
+            bottomBar = {
+                if (state.screen !is Screen.AlbumDetail) {
+                    MainNavigationBar(
+                        current = state.screen,
+                        onSelect = viewModel::navigate,
+                    )
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when (state.screen) {
+                    Screen.Gallery -> GalleryScreen(
+                        state = state,
+                        items = displayed,
+                        onSelectSource = viewModel::setSelectedSource,
+                        onRefresh = viewModel::refresh,
+                        onSelectPaths = viewModel::addSelection,
+                        onToggleSelect = viewModel::toggleSelection,
+                        onToggleSelectAll = viewModel::toggleSelectAll,
+                        onExitSelection = viewModel::clearSelection,
+                        onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
+                        onAssignAlbum = viewModel::assignSelectionToAlbum,
+                        onCustomAlbum = { showCustomAlbumDialog = true },
+                        onConfirmAssignments = viewModel::confirmPendingAssignments,
+                    )
+                    is Screen.AlbumDetail -> AlbumDetailScreen(
+                        state = state,
+                        items = displayed,
+                        onBack = viewModel::goBack,
+                        onRefresh = viewModel::refresh,
+                        onSelectPaths = viewModel::addSelection,
+                        onToggleSelect = viewModel::toggleSelection,
+                        onToggleSelectAll = viewModel::toggleSelectAll,
+                        onExitSelection = viewModel::clearSelection,
+                        onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
+                        onAssignAlbum = viewModel::assignSelectionToAlbum,
+                        onCustomAlbum = { showCustomAlbumDialog = true },
+                        onConfirmAssignments = viewModel::confirmPendingAssignments,
+                    )
+                    Screen.Albums -> AlbumsScreen(
+                        albums = state.albums,
+                        loading = state.loading,
+                        blurMedia = state.blurMedia,
+                        onOpen = { album -> viewModel.navigate(Screen.AlbumDetail(album.name)) },
+                        onRefresh = viewModel::refresh,
+                    )
+                    Screen.Settings -> SettingsScreen(
+                        state = state,
+                        onAddSource = viewModel::addSource,
+                        onRemoveSource = viewModel::removeSource,
+                        onSaveAlbumRoot = viewModel::updateAlbumRoot,
+                        onToggleBlur = viewModel::setBlurMedia,
+                        onToggleSimulatedMedia = viewModel::setSimulatedMediaEnabled,
+                        onResetSimulatedMedia = viewModel::resetSimulatedMedia,
+                    )
+                }
+                if (state.moving) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                    )
+                }
             }
         }
-    }
 
-    if (showCustomAlbumDialog) {
-        MoveToAlbumDialog(
-            selectedCount = state.selectedPaths.size,
-            albumRoot = state.albumRoot,
-            albums = state.albums,
-            currentAlbum = (state.screen as? Screen.AlbumDetail)?.albumName,
-            onDismiss = { showCustomAlbumDialog = false },
-            onConfirm = { albumName ->
-                showCustomAlbumDialog = false
-                viewModel.assignSelectionToAlbum(albumName)
-            },
-        )
-    }
+        if (showCustomAlbumDialog) {
+            MoveToAlbumDialog(
+                selectedCount = state.selectedPaths.size,
+                albumRoot = state.albumRoot,
+                albums = state.albums,
+                currentAlbum = (state.screen as? Screen.AlbumDetail)?.albumName,
+                onDismiss = { showCustomAlbumDialog = false },
+                onConfirm = { albumName ->
+                    showCustomAlbumDialog = false
+                    viewModel.assignSelectionToAlbum(albumName)
+                },
+            )
+        }
 
-    viewerRequest?.let { request ->
-        MediaViewerDialog(
-            request = request,
-            blurMedia = state.blurMedia,
-            onDismiss = { viewerRequest = null },
-        )
+        viewerRequest?.let { request ->
+            MediaViewerOverlay(
+                request = request,
+                blurMedia = state.blurMedia,
+                onDismiss = { viewerRequest = null },
+            )
+        }
     }
 }
 
