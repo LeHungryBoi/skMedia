@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,13 +85,17 @@ import gay.fatty.skmedia.data.AlbumPresets
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaKind
 import gay.fatty.skmedia.data.MediaScanner
+import gay.fatty.skmedia.ui.theme.RecessedDivider
+import gay.fatty.skmedia.ui.theme.skeuoFrame
+import gay.fatty.skmedia.ui.theme.skeuoPanel
+import gay.fatty.skmedia.ui.theme.skeuoRaised
 import java.io.File
 import kotlin.math.ceil
 
 data class ViewerRequest(val items: List<MediaItem>, val startIndex: Int)
 
 private const val THUMB_FONT_SIZE_SP = 14f
-private const val THUMB_LINE_HEIGHT_SP = 16f
+private const val THUMB_LINE_HEIGHT_SP = 15f
 
 @Composable
 fun GalleryScreen(
@@ -101,7 +106,7 @@ fun GalleryScreen(
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
     onToggleSelectAll: () -> Unit,
-    onToggleSelectionMode: () -> Unit,
+    onExitSelection: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
@@ -124,8 +129,7 @@ fun GalleryScreen(
                     onSelect = onSelectSource,
                     onRefresh = onRefresh,
                     selectionMode = state.selectionMode,
-                    onToggleSelectionMode = onToggleSelectionMode,
-                    selectionModeEnabled = items.isNotEmpty(),
+                    onExitSelection = onExitSelection,
                 )
             }
         },
@@ -167,7 +171,7 @@ fun AlbumDetailScreen(
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
     onToggleSelectAll: () -> Unit,
-    onToggleSelectionMode: () -> Unit,
+    onExitSelection: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
@@ -202,11 +206,9 @@ fun AlbumDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 2.dp, end = 4.dp),
                 )
-                ModeToggleButton(
-                    selectionMode = state.selectionMode,
-                    enabled = items.isNotEmpty(),
-                    onClick = onToggleSelectionMode,
-                )
+                if (state.selectionMode) {
+                    ExitSelectionButton(onClick = onExitSelection)
+                }
                 CompactIconButton(onClick = onRefresh, enabled = !state.loading) {
                     if (state.loading) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -280,7 +282,7 @@ private fun MediaPagerContent(
                 val pageBarHeight = 56.dp
                 val hPad = 6.dp
                 val vPad = 2.dp
-                val hSpacing = 6.dp
+                val hSpacing = 8.dp
                 val vSpacing = 3.dp
                 val minCellWidth = 80.dp
                 val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
@@ -379,8 +381,7 @@ private fun SourceFilterBar(
     onSelect: (String?) -> Unit,
     onRefresh: () -> Unit,
     selectionMode: Boolean,
-    onToggleSelectionMode: () -> Unit,
-    selectionModeEnabled: Boolean,
+    onExitSelection: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -420,44 +421,28 @@ private fun SourceFilterBar(
                 )
             }
         }
-        ModeToggleButton(
-            selectionMode = selectionMode,
-            enabled = selectionModeEnabled,
-            onClick = onToggleSelectionMode,
-        )
+        if (selectionMode) {
+            ExitSelectionButton(onClick = onExitSelection)
+        }
     }
 }
 
 @Composable
-private fun ModeToggleButton(
-    selectionMode: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val container = if (selectionMode) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-    }
-    val contentColor = if (selectionMode) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+private fun ExitSelectionButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(5.dp)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(if (enabled) container else container.copy(alpha = 0.4f))
-            .clickable(enabled = enabled, onClick = onClick)
+            .skeuoRaised(MaterialTheme.colorScheme.primaryContainer, shape)
+            .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(
-            text = if (selectionMode) "退出选择" else "选择",
+            text = "退出选择",
             style = MaterialTheme.typography.labelLarge.copy(
                 fontSize = 14.sp,
                 lineHeight = 17.sp,
             ),
-            color = if (enabled) contentColor else contentColor.copy(alpha = 0.5f),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1,
         )
     }
@@ -481,8 +466,7 @@ private fun SourceChip(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(container)
+            .skeuoRaised(container, RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
@@ -519,25 +503,30 @@ private fun AlbumAssignment(
     onSelectTarget: (String) -> Unit,
     onCustomAlbum: () -> Unit,
 ) {
-    HorizontalDivider()
+    RecessedDivider()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = if (selectionMode) {
                     "已选 $selectedCount 项 · 选目标后点 ✓ 确认"
                 } else {
-                    "点图片预览 · 拖动或点「选择」多选"
+                    "点图片选择 · 长按预览 · 拖动多选"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.30f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 1f,
+                    ),
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -559,6 +548,11 @@ private fun AlbumAssignment(
                     fontSize = 14.sp,
                     lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.35f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 1f,
+                    ),
                 ),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 4.dp, bottom = 1.dp),
@@ -605,8 +599,7 @@ private fun AlbumChip(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(container)
+            .skeuoRaised(container, RoundedCornerShape(5.dp), if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 4.dp),
     ) {
@@ -623,9 +616,13 @@ private fun AlbumChip(
 private fun CompactTextAction(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .skeuoRaised(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                RoundedCornerShape(5.dp),
+                0.7f,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
             text = text,
@@ -662,7 +659,9 @@ private fun PageBar(
 ) {
     val tokens = remember(page, pageCount) { pageTokens(page, pageCount) }
     Row(
-        modifier = modifier.padding(horizontal = 4.dp),
+        modifier = modifier
+            .skeuoPanel(color = MaterialTheme.colorScheme.surface, intensity = 0.55f)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompactIconButton(onClick = { onPage(page - 1) }, enabled = page > 0) {
@@ -729,11 +728,15 @@ private fun ConfirmButton(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     }
+    val shapeModifier = if (enabled) {
+        Modifier.skeuoRaised(background, CircleShape)
+    } else {
+        Modifier.clip(CircleShape)
+    }
     Box(
         modifier = Modifier
             .size(42.dp)
-            .clip(CircleShape)
-            .background(background)
+            .then(shapeModifier)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -752,10 +755,15 @@ private fun CompactIconButton(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
+    val container = if (enabled) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+    } else {
+        Color.Transparent
+    }
     Box(
         modifier = Modifier
             .size(42.dp)
-            .clip(CircleShape)
+            .skeuoRaised(container, CircleShape, 0.75f)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -775,11 +783,15 @@ private fun PageNumberButton(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val shapeModifier = if (selected) {
+        Modifier.skeuoRaised(background, CircleShape)
+    } else {
+        Modifier.clip(CircleShape)
+    }
     Box(
         modifier = Modifier
             .size(width = 32.dp, height = 36.dp)
-            .clip(CircleShape)
-            .background(background)
+            .then(shapeModifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -818,11 +830,13 @@ private fun MediaPageGrid(
 ) {
     val tapHandler: (Int) -> Unit = { localIndex ->
         val item = pageItems.getOrNull(localIndex)
-        if (item != null) {
-            if (selectionMode) onToggleSelect(item.path) else onOpen(pageStart + localIndex)
-        }
+        if (item != null) onToggleSelect(item.path)
+    }
+    val openHandler: (Int) -> Unit = { localIndex ->
+        if (localIndex in pageItems.indices) onOpen(pageStart + localIndex)
     }
     val currentTap = rememberUpdatedState(tapHandler)
+    val currentOpen = rememberUpdatedState(openHandler)
     val currentSelect = rememberUpdatedState(onSelectPaths)
 
     Box(
@@ -857,65 +871,89 @@ private fun MediaPageGrid(
                 }
 
                 val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+
+                fun collect(from: Offset, to: Offset, touched: MutableSet<Int>): List<Int> {
+                    val distance = (to - from).getDistance()
+                    val stepSize = minOf(cellWPx, cellHPx) * 0.35f
+                    val steps = maxOf(1, ceil(distance / stepSize).toInt())
+                    val result = ArrayList<Int>()
+                    for (step in 1..steps) {
+                        val fraction = step.toFloat() / steps.toFloat()
+                        val sample = Offset(
+                            from.x + (to.x - from.x) * fraction,
+                            from.y + (to.y - from.y) * fraction,
+                        )
+                        val index = indexAt(sample) ?: continue
+                        if (touched.add(index)) result.add(index)
+                    }
+                    return result
+                }
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startIndex = indexAt(down.position)
-                    var dragStarted = false
-                    var lastPosition = down.position
-                    val touched = HashSet<Int>()
-
-                    fun collect(from: Offset, to: Offset): List<Int> {
-                        val distance = (to - from).getDistance()
-                        val stepSize = minOf(cellWPx, cellHPx) * 0.35f
-                        val steps = maxOf(1, ceil(distance / stepSize).toInt())
-                        val result = ArrayList<Int>()
-                        for (step in 1..steps) {
-                            val fraction = step.toFloat() / steps.toFloat()
-                            val sample = Offset(
-                                from.x + (to.x - from.x) * fraction,
-                                from.y + (to.y - from.y) * fraction,
-                            )
-                            val index = indexAt(sample) ?: continue
-                            if (touched.add(index)) result.add(index)
+                    if (startIndex == null) return@awaitEachGesture
+                    var released = false
+                    var moved = false
+                    var movePosition: Offset? = null
+                    val completedEarly = withTimeoutOrNull(longPressTimeout) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            if ((change.position - down.position).getDistance() > touchSlop) {
+                                moved = true
+                                movePosition = change.position
+                                change.consume()
+                                break
+                            }
                         }
-                        return result
+                        true
                     }
+                    if (completedEarly == null) {
+                        // Hold: open the single-item preview.
+                        down.consume()
+                        currentOpen.value(startIndex)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            change.consume()
+                        }
+                        return@awaitEachGesture
+                    }
+                    if (released && !moved) {
+                        // Tap: select immediately.
+                        currentTap.value(startIndex)
+                        return@awaitEachGesture
+                    }
+                    if (!moved) return@awaitEachGesture
 
+                    // Drag: select every thumbnail crossed and enter select mode.
+                    val touched = HashSet<Int>()
+                    touched.add(startIndex)
+                    val newlySelected = ArrayList<String>()
+                    newlySelected.add(pageItems[startIndex].path)
+                    var lastPosition = movePosition ?: down.position
+                    val initialCrossed = collect(down.position, lastPosition, touched)
+                    for (index in initialCrossed) {
+                        if (index != startIndex) newlySelected.add(pageItems[index].path)
+                    }
+                    currentSelect.value(newlySelected)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (!dragStarted && startIndex != null) {
-                                currentTap.value(startIndex)
-                            }
-                            break
-                        }
+                        if (!change.pressed) break
+                        change.consume()
                         val position = change.position
-                        if (!dragStarted) {
-                            if ((position - down.position).getDistance() > touchSlop) {
-                                if (startIndex == null) continue
-                                dragStarted = true
-                                change.consume()
-                                touched.add(startIndex)
-                                val newlySelected = ArrayList<String>()
-                                newlySelected.add(pageItems[startIndex].path)
-                                val crossed = collect(down.position, position)
-                                for (index in crossed) {
-                                    if (index != startIndex) {
-                                        newlySelected.add(pageItems[index].path)
-                                    }
-                                }
-                                currentSelect.value(newlySelected)
-                                lastPosition = position
-                            }
-                        } else {
-                            change.consume()
-                            val crossed = collect(lastPosition, position)
-                            lastPosition = position
-                            if (crossed.isNotEmpty()) {
-                                currentSelect.value(crossed.map { pageItems[it].path })
-                            }
+                        val crossed = collect(lastPosition, position, touched)
+                        lastPosition = position
+                        if (crossed.isNotEmpty()) {
+                            currentSelect.value(crossed.map { pageItems[it].path })
                         }
                     }
                 }
@@ -970,12 +1008,14 @@ private fun MediaThumbnail(
     Column(
         modifier = modifier.clip(RoundedCornerShape(10.dp)),
     ) {
+        val thumbShape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(thumbShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .skeuoFrame(thumbShape),
         ) {
             BlurredMediaImage(
                 path = item.path,

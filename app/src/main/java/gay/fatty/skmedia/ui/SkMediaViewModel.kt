@@ -205,16 +205,6 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun toggleSelectionMode() {
-        _uiState.update { state ->
-            if (state.selectionMode) {
-                state.copy(selectionMode = false, selectedPaths = emptySet())
-            } else {
-                state.copy(selectionMode = true, selectedPaths = emptySet())
-            }
-        }
-    }
-
     fun setBlurMedia(enabled: Boolean) {
         if (_uiState.value.blurMedia == enabled) return
         _uiState.update { it.copy(blurMedia = enabled) }

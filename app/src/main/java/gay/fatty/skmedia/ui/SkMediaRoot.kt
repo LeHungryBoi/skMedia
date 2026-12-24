@@ -2,6 +2,7 @@ package gay.fatty.skmedia.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,9 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import gay.fatty.skmedia.ui.theme.RecessedDivider
+import gay.fatty.skmedia.ui.theme.skeuoAppSurface
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,13 +65,20 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
     }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize().skeuoAppSurface(),
+        containerColor = Color.Transparent,
         topBar = {
+            val transparentBar = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             when (state.screen) {
                 Screen.Albums -> TopAppBar(
                     title = { Text("相册") },
                     actions = { RefreshAction(state.loading, viewModel::refresh) },
+                    colors = transparentBar,
                 )
-                Screen.Settings -> TopAppBar(title = { Text("设置") })
+                Screen.Settings -> TopAppBar(
+                    title = { Text("设置") },
+                    colors = transparentBar,
+                )
                 Screen.Gallery, is Screen.AlbumDetail -> Unit
             }
         },
@@ -90,7 +102,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onSelectPaths = viewModel::addSelection,
                     onToggleSelect = viewModel::toggleSelection,
                     onToggleSelectAll = viewModel::toggleSelectAll,
-                    onToggleSelectionMode = viewModel::toggleSelectionMode,
+                    onExitSelection = viewModel::clearSelection,
                     onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
                     onAssignAlbum = viewModel::moveSelectionToAlbum,
                     onCustomAlbum = { showCustomAlbumDialog = true },
@@ -103,7 +115,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onSelectPaths = viewModel::addSelection,
                     onToggleSelect = viewModel::toggleSelection,
                     onToggleSelectAll = viewModel::toggleSelectAll,
-                    onToggleSelectionMode = viewModel::toggleSelectionMode,
+                    onExitSelection = viewModel::clearSelection,
                     onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
                     onAssignAlbum = viewModel::moveSelectionToAlbum,
                     onCustomAlbum = { showCustomAlbumDialog = true },
@@ -177,42 +189,48 @@ private fun MainNavigationBar(current: Screen, onSelect: (Screen) -> Unit) {
         fontSize = 13.sp,
         lineHeight = 16.sp,
     )
-    NavigationBar {
-        NavigationBarItem(
-            selected = tab == Screen.Gallery,
-            onClick = { onSelect(Screen.Gallery) },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.PhotoLibrary,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
-                )
-            },
-            label = { Text("图库", style = navLabelStyle) },
-        )
-        NavigationBarItem(
-            selected = tab == Screen.Albums,
-            onClick = { onSelect(Screen.Albums) },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.PhotoAlbum,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
-                )
-            },
-            label = { Text("相册", style = navLabelStyle) },
-        )
-        NavigationBarItem(
-            selected = tab == Screen.Settings,
-            onClick = { onSelect(Screen.Settings) },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
-                )
-            },
-            label = { Text("设置", style = navLabelStyle) },
-        )
+    Column {
+        RecessedDivider()
+        NavigationBar(
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+        ) {
+            NavigationBarItem(
+                selected = tab == Screen.Gallery,
+                onClick = { onSelect(Screen.Gallery) },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                    )
+                },
+                label = { Text("图库", style = navLabelStyle) },
+            )
+            NavigationBarItem(
+                selected = tab == Screen.Albums,
+                onClick = { onSelect(Screen.Albums) },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.PhotoAlbum,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                    )
+                },
+                label = { Text("相册", style = navLabelStyle) },
+            )
+            NavigationBarItem(
+                selected = tab == Screen.Settings,
+                onClick = { onSelect(Screen.Settings) },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                    )
+                },
+                label = { Text("设置", style = navLabelStyle) },
+            )
+        }
     }
 }

@@ -40,7 +40,8 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | --- | --- |
 | `SkMediaViewModel.kt` | Single `StateFlow<SkMediaUiState>`; permission check on resume, initial settings load, serialized refresh (`Mutex`), navigation state (`Screen`), selection, move/add/remove/update actions, blur toggle, snackbar messages. `displayedItems()` derives gallery filter or album contents. |
 | `SkMediaRoot.kt` | Scaffold: top bars only on Albums/Settings (gallery and album detail are bar-free), bottom navigation, hosts custom move/viewer dialogs, back handling. |
-| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space; top-left refresh + source filters + 选择/退出选择 toggle; tap previews (single item with pinch zoom) or selects in select mode, drag selects and enters select mode; page bar (prev/next/numbers/confirm); bottom target-album chips (no swipe) with selected-thumbnail target overlay; debug blur. |
+| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space; top-left refresh + source filters (+ 退出选择 while selecting); tap selects immediately, hold opens single-item preview (pinch zoom), drag multi-selects; page bar (prev/next/numbers/confirm); bottom target-album chips (no swipe) with selected-thumbnail target overlay; debug blur; subtle skeuomorphic styling (`design.md`). |
+| `theme/Skeuomorphic.kt` | Reusable Subtle Skeuomorphic UI helpers: raised gradients, app/panel gradients, framed thumbnails, recessed double-line divider. |
 | `AlbumsScreen.kt` | Album cards with cover/count/relative path. |
 | `SettingsScreen.kt` | Permission status, album root editor, source list add/remove with validation. |
 | `MoveToAlbumDialog.kt` | Live album-name validation + path preview, existing album picker. |
@@ -51,11 +52,13 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 
 1. `MainActivity` creates `SkMediaViewModel` and calls `onResume()` (also on every `onResume`).
 2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
-3. UI renders `displayedItems()` in a fixed grid page; `selectionMode` is an explicit state (toggled by the top-right button, drag, or back), selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Tapping a target album marks it locally; selected thumbnails darken and show the target name; the confirm button moves the selection.
+3. UI renders `displayedItems()` in a fixed grid page; tapping selects immediately and enters `selectionMode`, holding opens the single-item preview, dragging selects along the stroke, back or 退出选择 exits selection mode and clears the set; selection is pruned on refresh and cleared on navigation/filter changes. Tapping a target album marks it locally; selected thumbnails darken and show the target name; the confirm button moves the selection. The album hint row has a fixed height so selection controls never resize the grid page.
 4. Move flow: preset album chip → `FileMover.moveToAlbum` on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts.
 5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media. Simulated media mode is persisted and replaces active source scanning with the generated simulated directory; reset regenerates it on IO.
 
 ## Key decisions
+
+- **Design language**: UI follows `design.md` (Subtle Skeuomorphic UI) via `ui/theme/Skeuomorphic.kt` — top-light/bottom-dark gradients, restrained raised controls, framed thumbnails, and recessed two-line separators.
 
 - **Direct file access over MediaStore**: moving arbitrary files between nested folders under `skMedia` requires filesystem operations; `MANAGE_EXTERNAL_STORAGE` makes this reliable on Android 11+.
 - **Album name = path segments**: follows the requested "ABCD → A/B/C/D" layout. Album discovery derives the name from directory chain segments and only at directories directly containing media, so intermediate prefix dirs are not listed as albums.
