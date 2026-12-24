@@ -24,6 +24,10 @@ class MediaRepository(private val context: Context) {
             MediaScanner.scanAlbum(File(albumRoot), albumName)
         }
 
+    suspend fun deleteMedia(files: List<File>): DeleteOutcome = withContext(Dispatchers.IO) {
+        FileDeleter.deleteMedia(files)
+    }
+
     suspend fun moveToAlbum(files: List<File>, albumRoot: String, albumName: String): MoveOutcome {
         val (outcome, oldPaths) = withContext(Dispatchers.IO) {
             val previousPaths = files.map { it.absolutePath }

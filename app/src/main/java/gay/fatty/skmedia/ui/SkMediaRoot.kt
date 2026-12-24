@@ -110,6 +110,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onAssignAlbum = viewModel::assignSelectionToAlbum,
                         onCustomAlbum = { showCustomAlbumDialog = true },
                         onConfirmAssignments = viewModel::confirmPendingAssignments,
+                        onDeleteSelected = viewModel::deleteSelectedMedia,
                     )
                     is Screen.AlbumDetail -> AlbumDetailScreen(
                         state = state,
@@ -124,6 +125,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onAssignAlbum = viewModel::assignSelectionToAlbum,
                         onCustomAlbum = { showCustomAlbumDialog = true },
                         onConfirmAssignments = viewModel::confirmPendingAssignments,
+                        onDeleteSelected = viewModel::deleteSelectedMedia,
                     )
                     Screen.Albums -> AlbumsScreen(
                         albums = state.albums,

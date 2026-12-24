@@ -32,12 +32,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -130,6 +133,7 @@ fun GalleryScreen(
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
+    onDeleteSelected: () -> Unit,
 ) {
     val activeSources = state.activeSources()
     MediaPagerContent(
@@ -181,6 +185,7 @@ fun GalleryScreen(
         onAssignAlbum = onAssignAlbum,
         onCustomAlbum = onCustomAlbum,
         onConfirmAssignments = onConfirmAssignments,
+        onDeleteSelected = onDeleteSelected,
     )
 }
 
@@ -198,6 +203,7 @@ fun AlbumDetailScreen(
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
+    onDeleteSelected: () -> Unit,
 ) {
     val albumName = (state.screen as? Screen.AlbumDetail)?.albumName.orEmpty()
     MediaPagerContent(
@@ -269,6 +275,7 @@ fun AlbumDetailScreen(
         onAssignAlbum = onAssignAlbum,
         onCustomAlbum = onCustomAlbum,
         onConfirmAssignments = onConfirmAssignments,
+        onDeleteSelected = onDeleteSelected,
     )
 }
 
@@ -290,10 +297,12 @@ private fun MediaPagerContent(
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
+    onDeleteSelected: () -> Unit,
 ) {
     val allSelected = items.isNotEmpty() && selectedPaths.containsAll(items.map { it.path })
     val pendingAlbums = remember(pendingAssignments) { pendingAssignments.values.toSet() }
     var page by rememberSaveable { mutableIntStateOf(0) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     LaunchedEffect(resetKey) { page = 0 }
 
     Column(Modifier.fillMaxSize()) {
@@ -372,6 +381,9 @@ private fun MediaPagerContent(
                         pageCount = pageCount,
                         confirmEnabled = !moving && pendingAssignments.isNotEmpty(),
                         pendingCount = pendingAssignments.size,
+                        deleteEnabled = !moving && selectedPaths.isNotEmpty(),
+                        selectedCount = selectedPaths.size,
+                        onDelete = { showDeleteConfirm = true },
                         onConfirm = onConfirmAssignments,
                         onPage = { page = it },
                     )
@@ -389,6 +401,27 @@ private fun MediaPagerContent(
             onToggleSelectAll = onToggleSelectAll,
             onAssignAlbum = onAssignAlbum,
             onCustomAlbum = onCustomAlbum,
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("删除选中的 ${selectedPaths.size} 个文件？") },
+            text = { Text("这些文件会从设备上永久删除，无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteSelected()
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+            },
         )
     }
 }
@@ -661,6 +694,9 @@ private fun PageBar(
     pageCount: Int,
     confirmEnabled: Boolean,
     pendingCount: Int,
+    deleteEnabled: Boolean,
+    selectedCount: Int,
+    onDelete: () -> Unit,
     onConfirm: () -> Unit,
     onPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -672,11 +708,11 @@ private fun PageBar(
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompactIconButton(onClick = { onPage(page - 1) }, enabled = page > 0) {
+        CompactIconButton(onClick = onDelete, enabled = deleteEnabled) {
             Icon(
-                imageVector = Icons.Default.ChevronLeft,
-                contentDescription = "上一页",
-                modifier = Modifier.size(28.dp),
+                imageVector = Icons.Default.Delete,
+                contentDescription = if (selectedCount > 0) "删除选中的 $selectedCount 项" else "删除",
+                modifier = Modifier.size(26.dp),
             )
         }
         Row(
@@ -705,6 +741,14 @@ private fun PageBar(
                 }
             }
         }
+        CompactIconButton(onClick = { onPage(page - 1) }, enabled = page > 0) {
+            Icon(
+                imageVector = Icons.Default.ChevronLeft,
+                contentDescription = "上一页",
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
         CompactIconButton(onClick = { onPage(page + 1) }, enabled = page < pageCount - 1) {
             Icon(
                 imageVector = Icons.Default.ChevronRight,
@@ -712,6 +756,7 @@ private fun PageBar(
                 modifier = Modifier.size(28.dp),
             )
         }
+        Spacer(Modifier.width(4.dp))
         ConfirmButton(
             enabled = confirmEnabled,
             pendingCount = pendingCount,

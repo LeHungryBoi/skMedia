@@ -24,7 +24,8 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | `ConfirmedMediaStore.kt` | Append-only local ledger (`Android/data/.../files/confirmed_media.tsv`) of media files successfully confirmed into albums: timestamp, album name, source path, destination path. Passive data collection only; provides `count()` and `countsByAlbum()`; writes are serialized and failures never block moves. |
 | `FileMover.kt` | Moves selected media into a single album folder: creates the folder, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty album dirs inside album root only. Reports source→destination pairs for moved media. |
 | `SettingsStore.kt` | DataStore for `sources` (newline-separated list), `album_root`, and `blur_media`; defaults computed from external storage root. |
-| `MediaRepository.kt` | Coroutine/IO wrapper around scanner and mover; notifies `MediaScannerConnection` about moved media. |
+| `FileDeleter.kt` | Permanently deletes selected media and matching same-stem sidecars; reports deleted/sidecar/failure counts. |
+| `MediaRepository.kt` | Coroutine/IO wrapper around scanner, mover and deleter; notifies `MediaScannerConnection` about moved media. |
 
 ### `util/StoragePermission.kt`
 
@@ -41,7 +42,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | --- | --- |
 | `SkMediaViewModel.kt` | Single `StateFlow<SkMediaUiState>`; permission check on resume, initial settings load, serialized refresh (`Mutex`), navigation state (`Screen`), selection, per-file `pendingAssignments` staging (`path → album`), batch confirm move, add/remove/update source/root actions, blur/simulation toggles, snackbar messages. `displayedItems()` derives gallery filter or album contents. |
 | `SkMediaRoot.kt` | Root Box wrapping Scaffold: top bars only on Albums/Settings (gallery and album detail are bar-free), bottom navigation, hosts custom move dialog and in-window `MediaViewerOverlay`, back handling (viewer handles back itself while open). |
-| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space; top-left refresh + source filters (+ × exit-selection button while selecting); tap selects immediately, tapping a thumbnail's bottom-left preview corner (or holding) opens the single-item preview (pinch zoom), drag multi-selects; page bar (prev/next/numbers/confirm); bottom target-album chips (no swipe); staged thumbnails darken and show their pending album name; debug blur; subtle skeuomorphic styling (`design.md`). |
+| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space; top-left refresh + source filters (+ × exit-selection button while selecting); tap selects immediately, tapping a thumbnail's bottom-left preview corner (or holding) opens the single-item preview (pinch zoom), drag multi-selects; page bar (delete-selected on the left, page numbers, then prev/next/confirm on the right); bottom target-album chips (no swipe); staged thumbnails darken and show their pending album name; debug blur; subtle skeuomorphic styling (`design.md`). |
 | `theme/Skeuomorphic.kt` | Reusable Subtle Skeuomorphic UI helpers: raised gradients, app/panel gradients, framed thumbnails, recessed double-line divider. |
 | `AlbumsScreen.kt` | Album cards with cover/count/relative path. |
 | `SettingsScreen.kt` | Permission status, album root editor, source list add/remove with validation. |
@@ -55,7 +56,8 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
 3. UI renders `displayedItems()` in a fixed grid page; tapping selects immediately and enters `selectionMode`, tapping a thumbnail's bottom-left 32dp preview corner (or holding) opens the single-item preview, dragging selects along the stroke, back or the × exit-selection button exits selection mode and clears the set; selection is pruned on refresh and cleared on navigation/filter changes. Tapping an album chip (or confirming a custom album) toggles the current selection into `pendingAssignments` and clears the selection: files already staged for that same album are unstaged, others are staged for it; later selections can be staged to different albums; staged thumbnails stay darkened with their pending album name. The confirm button is enabled once any pending assignment exists. The album hint row has a fixed height so selection controls never resize the grid page.
 4. Confirm move flow: group `pendingAssignments` by album → `FileMover.moveToAlbum` per album on `Dispatchers.IO` → append one `ConfirmedMediaRecord` per moved media file to `ConfirmedMediaStore` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts; failed files stay staged. The collected ledger is not used for behavior/UI yet.
-5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media. Simulated media mode is persisted and replaces active source scanning with the generated simulated directory; reset regenerates it on IO.
+5. Delete flow: trash button (enabled with a non-empty selection) opens an AlertDialog → on confirm `FileDeleter.deleteMedia` on `Dispatchers.IO` removes selected files + same-stem sidecars → state drops deleted pending assignments, keeps failed selected paths, refreshes.
+6. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media. Simulated media mode is persisted and replaces active source scanning with the generated simulated directory; reset regenerates it on IO.
 
 ## Key decisions
 
@@ -80,6 +82,7 @@ JVM unit tests in `app/src/test/java/gay/fatty/skmedia/data/`:
 - `PaginationTest`: page-number token window keeps current page and bounds.
 - `MediaTypesTest`: classification, stems/extensions, sidecar matching.
 - `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, single-folder album discovery, labels, album-root overlap and filed-in-album exclusion.
+- `FileDeleterTest`: deletes media + matching sidecars only, keeps unrelated files, reports missing files.
 - `FileMoverTest`: single-folder moves, conflicts, sidecars, skips, pruning rules, missing files, invalid names, moved source→destination reporting.
 - `ConfirmedMediaStoreTest`: appending records, escaping tabs/newlines/backslashes, cumulative load/count/per-album counts, malformed line tolerance.
 

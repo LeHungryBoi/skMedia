@@ -8,6 +8,7 @@ import gay.fatty.skmedia.data.AlbumNameResult
 import gay.fatty.skmedia.data.AlbumNames
 import gay.fatty.skmedia.data.ConfirmedMediaRecord
 import gay.fatty.skmedia.data.ConfirmedMediaStore
+import gay.fatty.skmedia.data.DeleteOutcome
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaRepository
 import gay.fatty.skmedia.data.MediaScanner
@@ -424,6 +425,28 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun deleteSelectedMedia() {
+        val current = _uiState.value
+        if (current.moving || current.selectedPaths.isEmpty()) return
+        val selected = current.selectedPaths
+        viewModelScope.launch {
+            _uiState.update { it.copy(moving = true) }
+            val outcome = repository.deleteMedia(selected.map(::File))
+            val remainingSelection = selected.filter { File(it).exists() }.toSet()
+            val deletedPaths = selected - remainingSelection
+            _uiState.update { state ->
+                state.copy(
+                    moving = false,
+                    selectedPaths = remainingSelection,
+                    selectionMode = remainingSelection.isNotEmpty(),
+                    pendingAssignments = state.pendingAssignments - deletedPaths,
+                    message = deleteOutcomeMessage(outcome),
+                )
+            }
+            refreshNow()
+        }
+    }
+
     fun addSource(rawPath: String) {
         val trimmed = rawPath.trim()
         viewModelScope.launch {
@@ -511,6 +534,20 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             runCatching { File(source).canonicalPath }.getOrNull() == canonical
         }
         return if (duplicate) "该目录已在来源列表中" else null
+    }
+
+    private fun deleteOutcomeMessage(outcome: DeleteOutcome): String = buildString {
+        if (outcome.deleted > 0) {
+            append("已删除 ${outcome.deleted} 个文件")
+            if (outcome.sidecarsDeleted > 0) append("（含 ${outcome.sidecarsDeleted} 个附属文件）")
+        }
+        if (outcome.failures.isNotEmpty()) {
+            if (isNotEmpty()) append("；")
+            append("失败 ${outcome.failures.size} 个：")
+            append(outcome.failures.take(2).joinToString("，"))
+            if (outcome.failures.size > 2) append(" 等")
+        }
+        if (isEmpty()) append("没有可删除的文件")
     }
 
     private fun confirmOutcomeMessage(
