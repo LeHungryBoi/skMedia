@@ -566,35 +566,18 @@ private fun AlbumAssignment(
                 CompactTextAction(text = "自定义", onClick = onCustomAlbum)
             }
         }
-        AlbumPresets.groups.forEach { group ->
-            Text(
-                text = group.title,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.35f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 1f,
-                    ),
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 3.dp, bottom = 1.dp),
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                group.albums.forEach { album ->
-                    AlbumChip(
-                        name = album,
-                        enabled = enabled && selectedCount > 0,
-                        selected = album in pendingAlbums,
-                        onClick = { onAssignAlbum(album) },
-                    )
-                }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AlbumPresets.albums.forEach { album ->
+                AlbumChip(
+                    name = album,
+                    enabled = enabled && selectedCount > 0,
+                    selected = album in pendingAlbums,
+                    onClick = { onAssignAlbum(album) },
+                )
             }
         }
     }
@@ -626,7 +609,7 @@ private fun AlbumChip(
         modifier = Modifier
             .skeuoRaised(container, RoundedCornerShape(6.dp), if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
         Text(
             text = name,
