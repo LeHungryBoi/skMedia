@@ -451,21 +451,18 @@ private fun SourceFilterBar(
 
 @Composable
 private fun ExitSelectionButton(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(5.dp)
     Box(
         modifier = Modifier
-            .skeuoRaised(MaterialTheme.colorScheme.primaryContainer, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .size(42.dp)
+            .skeuoRaised(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(5.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "退出选择",
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 14.sp,
-                lineHeight = 17.sp,
-            ),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "退出选择",
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(24.dp),
         )
     }
 }
