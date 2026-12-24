@@ -36,11 +36,10 @@ object SimulatedMedia {
     }
 
     fun ensure(context: Context): Int {
-        return if (countExisting(context) >= COUNT) {
-            countExisting(context)
-        } else {
-            reset(context)
-        }
+        val dir = directory(context)
+        if (!dir.exists()) return reset(context)
+        // Never regenerate files that were moved into albums: only an explicit reset recreates them.
+        return countExisting(context)
     }
 
     fun reset(context: Context): Int {

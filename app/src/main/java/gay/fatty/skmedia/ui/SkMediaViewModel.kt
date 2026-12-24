@@ -123,7 +123,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         if (snapshot.moving) return@withLock
         _uiState.update { it.copy(loading = true) }
 
-        val media = repository.scanSources(snapshot.activeSources())
+        val media = repository.scanSources(snapshot.activeSources(), snapshot.albumRoot)
         val albums = repository.scanAlbums(snapshot.albumRoot)
         val detailAlbum = (snapshot.screen as? Screen.AlbumDetail)?.albumName
         val albumItems =

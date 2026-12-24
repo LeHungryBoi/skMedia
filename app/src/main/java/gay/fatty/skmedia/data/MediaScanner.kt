@@ -20,6 +20,58 @@ object MediaScanner {
         return items.sortedWith(NEWEST_FIRST)
     }
 
+    /**
+     * Removes items located inside the album root, so media already filed into an album
+     * never appears in the gallery even if a source directory overlaps the album root.
+     */
+    fun excludeUnderAlbumRoot(items: List<MediaItem>, albumRoot: String): List<MediaItem> {
+        if (albumRoot.isBlank()) return items
+        val rootPath = runCatching { File(albumRoot).canonicalFile.toPath() }.getOrNull()
+            ?: return items
+        return items.filterNot { item ->
+            val itemPath = runCatching { File(item.path).canonicalFile.toPath() }.getOrNull()
+            itemPath != null && itemPath.startsWith(rootPath)
+        }
+    }
+
+    /**
+     * Removes gallery items that match a file already filed in an album (same normalized
+     * name and byte size, ignoring FileMover's " (n)" conflict suffix). Covers regenerated
+     * simulated files or copies that still exist in a source directory.
+     */
+    fun excludeFiledInAlbums(items: List<MediaItem>, albumRoot: String): List<MediaItem> {
+        if (albumRoot.isBlank() || items.isEmpty()) return items
+        val root = File(albumRoot)
+        if (!root.isDirectory) return items
+        val filed = HashSet<Pair<String, Long>>()
+        val stack = ArrayDeque<File>()
+        stack.addLast(root)
+        while (stack.isNotEmpty()) {
+            val dir = stack.removeLast()
+            for (child in dir.listFiles().orEmpty()) {
+                if (child.name.startsWith(".")) continue
+                if (child.isDirectory) {
+                    if (!isSymlink(child)) stack.addLast(child)
+                } else if (child.isFile && MediaTypes.kindOf(child.name) != null) {
+                    filed += albumKey(child.name) to child.length()
+                }
+            }
+        }
+        if (filed.isEmpty()) return items
+        return items.filterNot { item ->
+            albumKey(File(item.path).name) to item.sizeBytes in filed
+        }
+    }
+
+    private val CONFLICT_SUFFIX = Regex(""" \(\d+\)$""")
+
+    private fun albumKey(fileName: String): String {
+        val dot = fileName.lastIndexOf('.')
+        val stem = if (dot > 0) fileName.substring(0, dot) else fileName
+        val ext = if (dot > 0) fileName.substring(dot) else ""
+        return CONFLICT_SUFFIX.replace(stem, "") + ext
+    }
+
     fun scanFolder(dir: File, sourceRoot: String): List<MediaItem> {
         val result = ArrayList<MediaItem>()
         val stack = ArrayDeque<File>()

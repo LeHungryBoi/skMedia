@@ -19,7 +19,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | `MediaModels.kt` | `MediaItem` (path, name, kind, size, mtime, sourceRoot) and `Album` (name, relativePath, dirPath, count, cover). |
 | `AlbumNames.kt` | Validates album names and maps `ABCD` → `root/A/B/C/D` segments. Rejects empty, `.`, control, `/\:*?"<>|`, >48 chars. |
 | `AlbumPresets.kt` | Bottom album-assignment presets: `Google Photo` and `Telegram` album name lists. |
-| `SimulatedMedia.kt` | Debug-only simulated media: generates 60 images under app-specific external files; uses local git-ignored sample asset when present, otherwise placeholder colors. |
+| `SimulatedMedia.kt` | Debug-only simulated media: generates 60 images under app-specific external files; uses local git-ignored sample asset when present, otherwise placeholder colors. `ensure` only generates when the directory is missing, so moved-away files are not recreated on restart; only explicit reset regenerates all 60. |
 | `MediaScanner.kt` | Recursive source scan (skips hidden and symlinked dirs, dedupes overlapping sources, sorts newest first); album discovery (dirs directly containing media become albums named by concatenated relative segments); single-album scan; `sourceLabel` display helper. |
 | `FileMover.kt` | Moves selected media into album dirs: creates nested dirs, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty dirs inside album root only. |
 | `SettingsStore.kt` | DataStore for `sources` (newline-separated list), `album_root`, and `blur_media`; defaults computed from external storage root. |
@@ -62,6 +62,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 
 - **Direct file access over MediaStore**: moving arbitrary files between nested folders under `skMedia` requires filesystem operations; `MANAGE_EXTERNAL_STORAGE` makes this reliable on Android 11+.
 - **Album name = path segments**: follows the requested "ABCD → A/B/C/D" layout. Album discovery derives the name from directory chain segments and only at directories directly containing media, so intermediate prefix dirs are not listed as albums.
+- **Gallery hides filed media**: scan results drop files under the album root and files whose normalized name + byte size already exist in any album (ignoring ` (n)` conflict suffixes), so moved/confirmed media never reappears in the gallery even if a source overlaps the album root or simulated files are regenerated.
 - **Sidecar handling**: ytdlnis-style `.description`/`.info.json` files stay attached to their media when moved and get the same conflict suffix.
 - **Selection state in ViewModel**: survives recomposition/rotation; dialog/viewer local UI state is `remember`/`rememberSaveable`.
 - **No database**: filesystem is the source of truth; DataStore only holds settings.
@@ -76,7 +77,7 @@ JVM unit tests in `app/src/test/java/gay/fatty/skmedia/data/`:
 - `AlbumPresetsTest`: every preset album name is a valid album name.
 - `PaginationTest`: page-number token window keeps current page and bounds.
 - `MediaTypesTest`: classification, stems/extensions, sidecar matching.
-- `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, album discovery, labels.
+- `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, album discovery, labels, album-root overlap and filed-in-album exclusion.
 - `FileMoverTest`: nested moves, conflicts, sidecars, skips, pruning rules, missing files, invalid names.
 
 ## Known limitations

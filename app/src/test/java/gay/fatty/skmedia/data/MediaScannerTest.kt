@@ -121,6 +121,39 @@ class MediaScannerTest {
     }
 
     @Test
+    fun `excludes media that lives under the album root`() {
+        val base = tempFolder.newFolder("overlap")
+        val source = File(base, "source")
+        val albumRoot = File(source, "album")
+        val galleryFile = writeFile(source, "keep.jpg")
+        val albumFile = writeFile(File(albumRoot, "A/B"), "hidden.jpg")
+
+        val scanned = MediaScanner.scanSources(listOf(source.absolutePath))
+        val visible = MediaScanner.excludeUnderAlbumRoot(scanned, albumRoot.absolutePath)
+
+        assertEquals(listOf(galleryFile.name), visible.map { it.name })
+        assertTrue(scanned.any { it.path == albumFile.absolutePath })
+    }
+
+    @Test
+    fun `excludes gallery items whose normalized name and size already exist in an album`() {
+        val base = tempFolder.newFolder("filed")
+        val source = File(base, "source")
+        val albumRoot = File(base, "skMedia")
+        val albumDir = File(File(albumRoot, "A"), "B")
+        writeFile(source, "photo.jpg", bytes = "1234")
+        writeFile(source, "different-size.jpg", bytes = "12")
+        writeFile(source, "fresh.jpg", bytes = "new")
+        writeFile(albumDir, "photo (1).jpg", bytes = "1234")
+        writeFile(albumDir, "different-size.jpg", bytes = "123456")
+
+        val scanned = MediaScanner.scanSources(listOf(source.absolutePath))
+        val visible = MediaScanner.excludeFiledInAlbums(scanned, albumRoot.absolutePath)
+
+        assertEquals(setOf("different-size.jpg", "fresh.jpg"), visible.map { it.name }.toSet())
+    }
+
+    @Test
     fun `sourceLabel strips primary storage prefix`() {
         assertEquals("Download/X", MediaScanner.sourceLabel("/storage/emulated/0/Download/X/"))
         assertEquals("Pictures/x", MediaScanner.sourceLabel("/storage/emulated/0/Pictures/x"))

@@ -7,8 +7,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MediaRepository(private val context: Context) {
-    suspend fun scanSources(sources: List<String>): List<MediaItem> = withContext(Dispatchers.IO) {
-        MediaScanner.scanSources(sources)
+    suspend fun scanSources(
+        sources: List<String>,
+        albumRoot: String = "",
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        val scanned = MediaScanner.excludeUnderAlbumRoot(MediaScanner.scanSources(sources), albumRoot)
+        MediaScanner.excludeFiledInAlbums(scanned, albumRoot)
     }
 
     suspend fun scanAlbums(albumRoot: String): List<Album> = withContext(Dispatchers.IO) {
