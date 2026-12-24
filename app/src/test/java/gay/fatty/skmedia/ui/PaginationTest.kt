@@ -13,7 +13,7 @@ class PaginationTest {
                 assertTrue("duplicate tokens for $current/$total", numbers.size == numbers.toSet().size)
                 assertTrue("current missing for $current/$total", current in numbers)
                 assertTrue("out of range for $current/$total", numbers.all { it in 0 until total })
-                assertTrue("too many tokens for $current/$total", tokens.size <= 9)
+                assertTrue("too many tokens for $current/$total", tokens.size <= 7)
             }
         }
     }

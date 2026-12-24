@@ -62,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -81,7 +82,8 @@ import kotlin.math.ceil
 
 data class ViewerRequest(val items: List<MediaItem>, val startIndex: Int)
 
-private const val THUMB_LINE_HEIGHT_SP = 14f
+private const val THUMB_FONT_SIZE_SP = 14f
+private const val THUMB_LINE_HEIGHT_SP = 17f
 
 @Composable
 fun GalleryScreen(
@@ -172,7 +174,7 @@ fun AlbumDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(44.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -180,12 +182,12 @@ fun AlbumDetailScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "返回",
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
                 Text(
                     text = albumName,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 2.dp),
@@ -250,12 +252,12 @@ private fun MediaPagerContent(
                 Box(Modifier.fillMaxSize()) { emptyContent() }
             } else {
                 val density = LocalDensity.current
-                val pageBarHeight = 32.dp
-                val hPad = 5.dp
-                val vPad = 3.dp
-                val hSpacing = 4.dp
-                val vSpacing = 4.dp
-                val minCellWidth = 72.dp
+                val pageBarHeight = 56.dp
+                val hPad = 6.dp
+                val vPad = 4.dp
+                val hSpacing = 6.dp
+                val vSpacing = 6.dp
+                val minCellWidth = 80.dp
                 val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
                 val labelHeight = labelLineHeight * 3f
                 val gridHeight = (maxHeight - pageBarHeight).coerceAtLeast(0.dp)
@@ -347,9 +349,9 @@ private fun SourceChips(
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         SourceChip(
             label = "全部",
@@ -385,10 +387,10 @@ private fun SourceChip(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(container)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
         Text(
             text = label,
@@ -427,7 +429,7 @@ private fun AlbumAssignment(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -439,7 +441,10 @@ private fun AlbumAssignment(
                 } else {
                     "长按或拖动选择 · 点相册移动"
                 },
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -457,14 +462,18 @@ private fun AlbumAssignment(
         AlbumPresets.groups.forEach { group ->
             Text(
                 text = group.title,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 1.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 1.dp),
             )
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 group.albums.forEach { album ->
                     AlbumChip(
@@ -479,8 +488,8 @@ private fun AlbumAssignment(
 }
 
 private fun compactChipTextStyle() = androidx.compose.ui.text.TextStyle(
-    fontSize = 10.sp,
-    lineHeight = 13.sp,
+    fontSize = 13.sp,
+    lineHeight = 16.sp,
 )
 
 @Composable
@@ -501,10 +510,10 @@ private fun AlbumChip(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(container)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Text(
             text = name,
@@ -519,13 +528,16 @@ private fun AlbumChip(
 private fun CompactTextAction(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 5.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 14.sp,
+                lineHeight = 17.sp,
+            ),
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
         )
@@ -534,13 +546,11 @@ private fun CompactTextAction(text: String, onClick: () -> Unit) {
 
 internal fun pageTokens(current: Int, total: Int): List<Int?> {
     if (total <= 0) return emptyList()
-    if (total <= 9) return (0 until total).toList()
+    if (total <= 7) return (0 until total).toList()
     val last = total - 1
     return when {
-        current <= 4 -> listOf(0, 1, 2, 3, 4, 5, 6, null, last)
-        current >= last - 4 -> listOf(
-            0, null, last - 6, last - 5, last - 4, last - 3, last - 2, last - 1, last,
-        )
+        current <= 3 -> listOf(0, 1, 2, 3, 4, null, last)
+        current >= last - 3 -> listOf(0, null, last - 4, last - 3, last - 2, last - 1, last)
         else -> listOf(0, null, current - 1, current, current + 1, null, last)
     }
 }
@@ -563,7 +573,7 @@ private fun PageBar(
             Icon(
                 imageVector = Icons.Default.ChevronLeft,
                 contentDescription = "上一页",
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
         Row(
@@ -575,10 +585,13 @@ private fun PageBar(
                 if (token == null) {
                     Text(
                         text = "…",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.width(12.dp),
+                        modifier = Modifier.width(16.dp),
                     )
                 } else {
                     PageNumberButton(
@@ -593,17 +606,17 @@ private fun PageBar(
             Icon(
                 imageVector = Icons.Default.ChevronRight,
                 contentDescription = "下一页",
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
         CompactIconButton(onClick = onRefresh, enabled = !loading) {
             if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
                 Icon(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = "刷新",
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }
@@ -618,7 +631,7 @@ private fun CompactIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -641,7 +654,7 @@ private fun PageNumberButton(
     }
     Box(
         modifier = Modifier
-            .size(width = 24.dp, height = 24.dp)
+            .size(width = 32.dp, height = 36.dp)
             .clip(CircleShape)
             .background(background)
             .clickable(onClick = onClick),
@@ -649,7 +662,11 @@ private fun PageNumberButton(
     ) {
         Text(
             text = number.toString(),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
             color = contentColor,
             maxLines = 1,
         )
@@ -853,7 +870,7 @@ private fun MediaThumbnail(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
-                        .size(24.dp)
+                        .size(28.dp)
                         .background(Color.Black.copy(alpha = 0.55f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -861,7 +878,7 @@ private fun MediaThumbnail(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = "视频",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -870,7 +887,7 @@ private fun MediaThumbnail(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .size(24.dp)
+                        .size(28.dp)
                         .background(
                             color = if (selected) {
                                 MaterialTheme.colorScheme.primary
@@ -886,7 +903,7 @@ private fun MediaThumbnail(
                             imageVector = Icons.Default.Check,
                             contentDescription = "已选中",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -896,6 +913,7 @@ private fun MediaThumbnail(
         Text(
             text = item.name,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = THUMB_FONT_SIZE_SP.sp,
                 lineHeight = THUMB_LINE_HEIGHT_SP.sp,
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1010,13 +1028,13 @@ fun MediaViewerDialog(
                             imageVector = Icons.Default.Close,
                             contentDescription = "关闭",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                     Text(
                         text = item.name,
                         color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),

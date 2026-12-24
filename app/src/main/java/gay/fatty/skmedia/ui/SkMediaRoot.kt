@@ -16,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,24 +173,46 @@ private fun MainNavigationBar(current: Screen, onSelect: (Screen) -> Unit) {
         is Screen.AlbumDetail -> Screen.Albums
         else -> current
     }
+    val navLabelStyle = MaterialTheme.typography.labelMedium.copy(
+        fontSize = 13.sp,
+        lineHeight = 16.sp,
+    )
     NavigationBar {
         NavigationBarItem(
             selected = tab == Screen.Gallery,
             onClick = { onSelect(Screen.Gallery) },
-            icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
-            label = { Text("图库") },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
+            },
+            label = { Text("图库", style = navLabelStyle) },
         )
         NavigationBarItem(
             selected = tab == Screen.Albums,
             onClick = { onSelect(Screen.Albums) },
-            icon = { Icon(Icons.Default.PhotoAlbum, contentDescription = null) },
-            label = { Text("相册") },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.PhotoAlbum,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
+            },
+            label = { Text("相册", style = navLabelStyle) },
         )
         NavigationBarItem(
             selected = tab == Screen.Settings,
             onClick = { onSelect(Screen.Settings) },
-            icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-            label = { Text("设置") },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
+            },
+            label = { Text("设置", style = navLabelStyle) },
         )
     }
 }
