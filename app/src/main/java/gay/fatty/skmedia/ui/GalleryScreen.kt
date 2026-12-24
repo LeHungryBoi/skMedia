@@ -1,14 +1,18 @@
 package gay.fatty.skmedia.ui
 
+import android.os.Build
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,54 +22,66 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import gay.fatty.skmedia.data.AlbumPresets
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaKind
 import gay.fatty.skmedia.data.MediaScanner
 import java.io.File
+import kotlin.math.ceil
 
 data class ViewerRequest(val items: List<MediaItem>, val startIndex: Int)
+
+private const val THUMB_LINE_HEIGHT_SP = 14f
 
 @Composable
 fun GalleryScreen(
@@ -73,22 +89,39 @@ fun GalleryScreen(
     items: List<MediaItem>,
     onSelectSource: (String?) -> Unit,
     onRefresh: () -> Unit,
+    onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
     onOpen: (Int) -> Unit,
+    onAssignAlbum: (String) -> Unit,
+    onCustomAlbum: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        SourceChips(
-            sources = state.sources,
-            media = state.media,
-            selectedSource = state.selectedSource,
-            onSelect = onSelectSource,
-        )
-        Box(Modifier.fillMaxSize()) {
+    MediaPagerContent(
+        items = items,
+        selectedPaths = state.selectedPaths,
+        loading = state.loading,
+        moving = state.moving,
+        blurMedia = state.blurMedia,
+        resetKey = state.selectedSource,
+        header = {
+            if (state.sources.isNotEmpty()) {
+                SourceChips(
+                    sources = state.sources,
+                    media = state.media,
+                    selectedSource = state.selectedSource,
+                    onSelect = onSelectSource,
+                )
+            }
+        },
+        emptyContent = {
             when {
                 items.isEmpty() && state.loading -> {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
-                items.isEmpty() -> EmptyState(
+                else -> EmptyState(
                     icon = Icons.Default.PhotoLibrary,
                     title = if (state.sources.isEmpty()) "还没有来源目录" else "没有找到媒体文件",
                     subtitle = if (state.sources.isEmpty()) {
@@ -99,50 +132,210 @@ fun GalleryScreen(
                     actionLabel = "刷新",
                     onAction = onRefresh,
                 )
-                else -> MediaGrid(
-                    items = items,
-                    selectedPaths = state.selectedPaths,
-                    selectionMode = state.selectedPaths.isNotEmpty(),
-                    onToggleSelect = onToggleSelect,
-                    onOpen = onOpen,
-                )
             }
-        }
-    }
+        },
+        onRefresh = onRefresh,
+        onSelectPaths = onSelectPaths,
+        onToggleSelect = onToggleSelect,
+        onToggleSelectAll = onToggleSelectAll,
+        onClearSelection = onClearSelection,
+        onOpen = onOpen,
+        onAssignAlbum = onAssignAlbum,
+        onCustomAlbum = onCustomAlbum,
+    )
 }
 
 @Composable
 fun AlbumDetailScreen(
     state: SkMediaUiState,
     items: List<MediaItem>,
+    onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
     onOpen: (Int) -> Unit,
+    onAssignAlbum: (String) -> Unit,
+    onCustomAlbum: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
-        when {
-            items.isEmpty() && state.loading -> {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
+    val albumName = (state.screen as? Screen.AlbumDetail)?.albumName.orEmpty()
+    MediaPagerContent(
+        items = items,
+        selectedPaths = state.selectedPaths,
+        loading = state.loading,
+        moving = state.moving,
+        blurMedia = state.blurMedia,
+        resetKey = albumName,
+        header = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactIconButton(onClick = onBack, enabled = true) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = albumName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 2.dp),
+                )
             }
-            items.isEmpty() -> EmptyState(
-                icon = Icons.Default.PhotoAlbum,
-                title = "这个相册是空的",
-                subtitle = "相册里的文件被移走后，空文件夹会自动清理",
-                actionLabel = "刷新",
-                onAction = onRefresh,
-            )
-            else -> MediaGrid(
-                items = items,
-                selectedPaths = state.selectedPaths,
-                selectionMode = state.selectedPaths.isNotEmpty(),
-                onToggleSelect = onToggleSelect,
-                onOpen = onOpen,
-            )
+        },
+        emptyContent = {
+            when {
+                items.isEmpty() && state.loading -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                else -> EmptyState(
+                    icon = Icons.Default.PhotoAlbum,
+                    title = "这个相册是空的",
+                    subtitle = "相册里的文件被移走后，空文件夹会自动清理",
+                    actionLabel = "刷新",
+                    onAction = onRefresh,
+                )
+            }
+        },
+        onRefresh = onRefresh,
+        onSelectPaths = onSelectPaths,
+        onToggleSelect = onToggleSelect,
+        onToggleSelectAll = onToggleSelectAll,
+        onClearSelection = onClearSelection,
+        onOpen = onOpen,
+        onAssignAlbum = onAssignAlbum,
+        onCustomAlbum = onCustomAlbum,
+    )
+}
+
+@Composable
+private fun MediaPagerContent(
+    items: List<MediaItem>,
+    selectedPaths: Set<String>,
+    loading: Boolean,
+    moving: Boolean,
+    blurMedia: Boolean,
+    resetKey: Any?,
+    header: (@Composable () -> Unit)? = null,
+    emptyContent: @Composable () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectPaths: (Collection<String>) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onOpen: (Int) -> Unit,
+    onAssignAlbum: (String) -> Unit,
+    onCustomAlbum: () -> Unit,
+) {
+    val selectionMode = selectedPaths.isNotEmpty()
+    val allSelected = items.isNotEmpty() && selectedPaths.containsAll(items.map { it.path })
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(resetKey) { page = 0 }
+
+    Column(Modifier.fillMaxSize()) {
+        header?.invoke()
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (items.isEmpty()) {
+                Box(Modifier.fillMaxSize()) { emptyContent() }
+            } else {
+                val density = LocalDensity.current
+                val pageBarHeight = 32.dp
+                val hPad = 5.dp
+                val vPad = 3.dp
+                val hSpacing = 4.dp
+                val vSpacing = 4.dp
+                val minCellWidth = 72.dp
+                val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
+                val labelHeight = labelLineHeight * 3f
+                val gridHeight = (maxHeight - pageBarHeight).coerceAtLeast(0.dp)
+                val contentWidth = (maxWidth - hPad - hPad).coerceAtLeast(1.dp)
+                val contentHeight = (gridHeight - vPad - vPad).coerceAtLeast(0.dp)
+                val columns = maxOf(
+                    1,
+                    ((contentWidth + hSpacing) / (minCellWidth + hSpacing)).toInt(),
+                )
+                val cellWidth = (
+                    contentWidth - hSpacing * (columns - 1).toFloat()
+                    ) / columns.toFloat()
+                val cellHeight = cellWidth + 2.dp + labelHeight
+                val rows = maxOf(
+                    1,
+                    ((contentHeight + vSpacing) / (cellHeight + vSpacing)).toInt(),
+                )
+                val pageSize = columns * rows
+                val pageCount = maxOf(1, (items.size + pageSize - 1) / pageSize)
+                val currentPage = page.coerceIn(0, pageCount - 1)
+                val pageStart = currentPage * pageSize
+                val pageItems = items.subList(
+                    pageStart,
+                    minOf(items.size, pageStart + pageSize),
+                )
+                LaunchedEffect(pageSize, pageCount) {
+                    if (page != currentPage) page = currentPage
+                }
+
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(gridHeight),
+                    ) {
+                        MediaPageGrid(
+                            pageItems = pageItems,
+                            pageStart = pageStart,
+                            columns = columns,
+                            rows = rows,
+                            cellWidth = cellWidth,
+                            cellHeight = cellHeight,
+                            hSpacing = hSpacing,
+                            vSpacing = vSpacing,
+                            hPad = hPad,
+                            vPad = vPad,
+                            selectedPaths = selectedPaths,
+                            selectionMode = selectionMode,
+                            blurMedia = blurMedia,
+                            onSelectPaths = onSelectPaths,
+                            onToggleSelect = onToggleSelect,
+                            onOpen = onOpen,
+                        )
+                    }
+                    PageBar(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(pageBarHeight),
+                        page = currentPage,
+                        pageCount = pageCount,
+                        loading = loading,
+                        onRefresh = onRefresh,
+                        onPage = { page = it },
+                    )
+                }
+            }
         }
+        AlbumAssignment(
+            selectedCount = selectedPaths.size,
+            selectionMode = selectionMode,
+            allSelected = allSelected,
+            enabled = !moving,
+            onToggleSelectAll = onToggleSelectAll,
+            onClearSelection = onClearSelection,
+            onAssignAlbum = onAssignAlbum,
+            onCustomAlbum = onCustomAlbum,
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceChips(
     sources: List<String>,
@@ -150,81 +343,488 @@ private fun SourceChips(
     selectedSource: String?,
     onSelect: (String?) -> Unit,
 ) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        item(key = "__all__") {
-            val selected = selectedSource == null
-            FilterChip(
-                selected = selected,
-                onClick = { onSelect(null) },
-                label = { Text("全部 ${media.size}") },
-                leadingIcon = if (selected) {
-                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                } else {
-                    null
-                },
-            )
-        }
-        items(sources, key = { it }) { source ->
-            val selected = selectedSource == source
+        SourceChip(
+            label = "全部",
+            selected = selectedSource == null,
+            onClick = { onSelect(null) },
+        )
+        sources.forEach { source ->
             val count = media.count { it.sourceRoot == source }
-            FilterChip(
-                selected = selected,
+            SourceChip(
+                label = "${shortSourceLabel(source)} $count",
+                selected = selectedSource == source,
                 onClick = { onSelect(source) },
-                label = { Text("${MediaScanner.sourceLabel(source)} $count") },
-                leadingIcon = if (selected) {
-                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                } else {
-                    null
-                },
             )
         }
     }
 }
 
 @Composable
-private fun MediaGrid(
-    items: List<MediaItem>,
-    selectedPaths: Set<String>,
-    selectionMode: Boolean,
-    onToggleSelect: (String) -> Unit,
-    onOpen: (Int) -> Unit,
+private fun SourceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 112.dp),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    val container = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(container)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        itemsIndexed(items, key = { _, item -> item.path }) { index, item ->
-            MediaThumbnail(
-                item = item,
-                selected = item.path in selectedPaths,
-                selectionMode = selectionMode,
-                onClick = { if (selectionMode) onToggleSelect(item.path) else onOpen(index) },
-                onLongClick = { onToggleSelect(item.path) },
+        Text(
+            text = label,
+            style = compactChipTextStyle(),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun shortSourceLabel(path: String): String {
+    val normalized = path.trimEnd('/')
+    val parts = normalized.split('/')
+    val last = parts.lastOrNull().orEmpty()
+    return if (last.length <= 2 && parts.size >= 2) {
+        "${parts[parts.size - 2]}/$last"
+    } else {
+        last.ifEmpty { normalized }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlbumAssignment(
+    selectedCount: Int,
+    selectionMode: Boolean,
+    allSelected: Boolean,
+    enabled: Boolean,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onAssignAlbum: (String) -> Unit,
+    onCustomAlbum: () -> Unit,
+) {
+    HorizontalDivider()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (selectionMode) {
+                    "已选 $selectedCount 项 · 点相册移动"
+                } else {
+                    "长按或拖动选择 · 点相册移动"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (selectionMode) {
+                CompactTextAction(
+                    text = if (allSelected) "取消全选" else "全选",
+                    onClick = onToggleSelectAll,
+                )
+                CompactTextAction(text = "自定义", onClick = onCustomAlbum)
+                CompactTextAction(text = "取消", onClick = onClearSelection)
+            }
+        }
+        AlbumPresets.groups.forEach { group ->
+            Text(
+                text = group.title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                group.albums.forEach { album ->
+                    AlbumChip(
+                        name = album,
+                        enabled = enabled && selectionMode,
+                        onClick = { onAssignAlbum(album) },
+                    )
+                }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+private fun compactChipTextStyle() = androidx.compose.ui.text.TextStyle(
+    fontSize = 10.sp,
+    lineHeight = 13.sp,
+)
+
+@Composable
+private fun AlbumChip(
+    name: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val container = if (enabled) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+    val contentColor = if (enabled) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(container)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = name,
+            style = compactChipTextStyle(),
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CompactTextAction(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+internal fun pageTokens(current: Int, total: Int): List<Int?> {
+    if (total <= 0) return emptyList()
+    if (total <= 9) return (0 until total).toList()
+    val last = total - 1
+    return when {
+        current <= 4 -> listOf(0, 1, 2, 3, 4, 5, 6, null, last)
+        current >= last - 4 -> listOf(
+            0, null, last - 6, last - 5, last - 4, last - 3, last - 2, last - 1, last,
+        )
+        else -> listOf(0, null, current - 1, current, current + 1, null, last)
+    }
+}
+
+@Composable
+private fun PageBar(
+    page: Int,
+    pageCount: Int,
+    loading: Boolean,
+    onRefresh: () -> Unit,
+    onPage: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = remember(page, pageCount) { pageTokens(page, pageCount) }
+    Row(
+        modifier = modifier.padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompactIconButton(onClick = { onPage(page - 1) }, enabled = page > 0) {
+            Icon(
+                imageVector = Icons.Default.ChevronLeft,
+                contentDescription = "上一页",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tokens.forEach { token ->
+                if (token == null) {
+                    Text(
+                        text = "…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(12.dp),
+                    )
+                } else {
+                    PageNumberButton(
+                        number = token + 1,
+                        selected = token == page,
+                        onClick = { onPage(token) },
+                    )
+                }
+            }
+        }
+        CompactIconButton(onClick = { onPage(page + 1) }, enabled = page < pageCount - 1) {
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "下一页",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        CompactIconButton(onClick = onRefresh, enabled = !loading) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "刷新",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactIconButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun PageNumberButton(
+    number: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val background = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .size(width = 24.dp, height = 24.dp)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = number.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MediaPageGrid(
+    pageItems: List<MediaItem>,
+    pageStart: Int,
+    columns: Int,
+    rows: Int,
+    cellWidth: Dp,
+    cellHeight: Dp,
+    hSpacing: Dp,
+    vSpacing: Dp,
+    hPad: Dp,
+    vPad: Dp,
+    selectedPaths: Set<String>,
+    selectionMode: Boolean,
+    blurMedia: Boolean,
+    onSelectPaths: (Collection<String>) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    onOpen: (Int) -> Unit,
+) {
+    val tapHandler: (Int) -> Unit = { localIndex ->
+        val item = pageItems.getOrNull(localIndex)
+        if (item != null) {
+            if (selectionMode) onToggleSelect(item.path) else onOpen(pageStart + localIndex)
+        }
+    }
+    val currentTap = rememberUpdatedState(tapHandler)
+    val currentSelect = rememberUpdatedState(onSelectPaths)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = hPad, vertical = vPad)
+            .pointerInput(
+                columns,
+                rows,
+                cellWidth,
+                cellHeight,
+                hSpacing,
+                vSpacing,
+                pageStart,
+                pageItems,
+            ) {
+                val cellWPx = cellWidth.toPx()
+                val cellHPx = cellHeight.toPx()
+                val hGapPx = hSpacing.toPx()
+                val vGapPx = vSpacing.toPx()
+
+                fun indexAt(position: Offset): Int? {
+                    if (position.x < 0f || position.y < 0f) return null
+                    val col = (position.x / (cellWPx + hGapPx)).toInt()
+                    val row = (position.y / (cellHPx + vGapPx)).toInt()
+                    if (col !in 0 until columns || row !in 0 until rows) return null
+                    val localX = position.x - col * (cellWPx + hGapPx)
+                    val localY = position.y - row * (cellHPx + vGapPx)
+                    if (localX > cellWPx || localY > cellHPx) return null
+                    val index = row * columns + col
+                    return if (index < pageItems.size) index else null
+                }
+
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+                val touchSlop = viewConfiguration.touchSlop
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startIndex = indexAt(down.position)
+                    var released = false
+                    var moved = false
+                    val finishedEarly = withTimeoutOrNull(longPressTimeout) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            if ((change.position - down.position).getDistance() > touchSlop) {
+                                moved = true
+                                break
+                            }
+                        }
+                        true
+                    }
+                    if (finishedEarly != null) {
+                        if (released && !moved && startIndex != null) {
+                            currentTap.value(startIndex)
+                        }
+                        return@awaitEachGesture
+                    }
+                    if (startIndex == null) return@awaitEachGesture
+
+                    down.consume()
+                    val touched = HashSet<Int>()
+                    touched.add(startIndex)
+                    currentSelect.value(listOf(pageItems[startIndex].path))
+                    var lastPosition = down.position
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        change.consume()
+                        val newPosition = change.position
+                        val distance = (newPosition - lastPosition).getDistance()
+                        val stepSize = minOf(cellWPx, cellHPx) * 0.35f
+                        val steps = maxOf(1, ceil(distance / stepSize).toInt())
+                        val newlySelected = ArrayList<String>()
+                        for (step in 1..steps) {
+                            val fraction = step.toFloat() / steps.toFloat()
+                            val sample = Offset(
+                                lastPosition.x + (newPosition.x - lastPosition.x) * fraction,
+                                lastPosition.y + (newPosition.y - lastPosition.y) * fraction,
+                            )
+                            val index = indexAt(sample) ?: continue
+                            if (touched.add(index)) {
+                                newlySelected.add(pageItems[index].path)
+                            }
+                        }
+                        lastPosition = newPosition
+                        if (newlySelected.isNotEmpty()) {
+                            currentSelect.value(newlySelected)
+                        }
+                    }
+                }
+            },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(vSpacing),
+        ) {
+            for (row in 0 until rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(hSpacing),
+                ) {
+                    for (col in 0 until columns) {
+                        val localIndex = row * columns + col
+                        if (localIndex < pageItems.size) {
+                            val item = pageItems[localIndex]
+                            MediaThumbnail(
+                                item = item,
+                                selected = item.path in selectedPaths,
+                                selectionMode = selectionMode,
+                                blurMedia = blurMedia,
+                                modifier = Modifier
+                                    .width(cellWidth)
+                                    .height(cellHeight),
+                            )
+                        } else {
+                            Spacer(
+                                modifier = Modifier
+                                    .width(cellWidth)
+                                    .height(cellHeight),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MediaThumbnail(
     item: MediaItem,
     selected: Boolean,
     selectionMode: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    blurMedia: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        modifier = modifier.clip(RoundedCornerShape(10.dp)),
     ) {
         Box(
             modifier = Modifier
@@ -233,13 +833,11 @@ private fun MediaThumbnail(
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(File(item.path))
-                    .crossfade(true)
-                    .build(),
+            BlurredMediaImage(
+                path = item.path,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
+                blur = blurMedia,
                 modifier = Modifier.fillMaxSize(),
             )
             if (selected) {
@@ -293,15 +891,57 @@ private fun MediaThumbnail(
                 }
             }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             text = item.name,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                lineHeight = THUMB_LINE_HEIGHT_SP.sp,
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
         )
+    }
+}
+
+@Composable
+fun BlurredMediaImage(
+    path: String,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    blur: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current)
+                .data(File(path))
+                .crossfade(true)
+                .build(),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (blur) Modifier.blur(36.dp) else Modifier),
+        )
+        if (blur) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(
+                            alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                0.5f
+                            } else {
+                                1f
+                            },
+                        ),
+                    ),
+            )
+        }
     }
 }
 
@@ -341,57 +981,68 @@ fun EmptyState(
 }
 
 @Composable
-fun MediaViewerDialog(request: ViewerRequest, onDismiss: () -> Unit) {
-    if (request.items.isEmpty()) return
-    val initialPage = request.startIndex.coerceIn(0, request.items.lastIndex)
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { request.items.size })
-    val currentItem = request.items.getOrNull(pagerState.currentPage)
+fun MediaViewerDialog(
+    request: ViewerRequest,
+    blurMedia: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val index = request.startIndex.coerceIn(0, maxOf(0, request.items.lastIndex))
+    val item = request.items.getOrNull(index) ?: return
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = currentItem?.name.orEmpty(),
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${pagerState.currentPage + 1} / ${request.items.size}",
-                            color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.labelSmall,
+                    CompactIconButton(onClick = onDismiss, enabled = true) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "关闭",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
+                    Text(
+                        text = item.name,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    )
                 }
-                HorizontalPager(
-                    state = pagerState,
+                Box(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) { page ->
-                    val item = request.items[page]
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        when (item.kind) {
-                            MediaKind.IMAGE -> AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
-                                    .data(File(item.path))
-                                    .crossfade(true)
-                                    .build(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (item.kind) {
+                        MediaKind.IMAGE -> BlurredMediaImage(
+                            path = item.path,
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Fit,
+                            blur = blurMedia,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        MediaKind.VIDEO -> if (blurMedia) {
+                            BlurredMediaImage(
+                                path = item.path,
                                 contentDescription = item.name,
                                 contentScale = ContentScale.Fit,
+                                blur = true,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                            MediaKind.VIDEO -> VideoPlayer(path = item.path)
+                        } else {
+                            VideoPlayer(path = item.path)
                         }
                     }
                 }

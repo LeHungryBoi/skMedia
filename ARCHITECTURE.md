@@ -18,9 +18,10 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | `MediaTypes.kt` | Extension → `MediaKind` (image/video), stem/extension helpers, sidecar (`.description`, `.info.json`, etc.) matching. |
 | `MediaModels.kt` | `MediaItem` (path, name, kind, size, mtime, sourceRoot) and `Album` (name, relativePath, dirPath, count, cover). |
 | `AlbumNames.kt` | Validates album names and maps `ABCD` → `root/A/B/C/D` segments. Rejects empty, `.`, control, `/\:*?"<>|`, >48 chars. |
+| `AlbumPresets.kt` | Bottom album-assignment presets: `Google Photo` and `Telegram` album name lists. |
 | `MediaScanner.kt` | Recursive source scan (skips hidden and symlinked dirs, dedupes overlapping sources, sorts newest first); album discovery (dirs directly containing media become albums named by concatenated relative segments); single-album scan; `sourceLabel` display helper. |
 | `FileMover.kt` | Moves selected media into album dirs: creates nested dirs, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty dirs inside album root only. |
-| `SettingsStore.kt` | DataStore for `sources` (newline-separated list) and `album_root`; defaults computed from external storage root. |
+| `SettingsStore.kt` | DataStore for `sources` (newline-separated list), `album_root`, and `blur_media`; defaults computed from external storage root. |
 | `MediaRepository.kt` | Coroutine/IO wrapper around scanner and mover; notifies `MediaScannerConnection` about moved media. |
 
 ### `util/StoragePermission.kt`
@@ -36,9 +37,9 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 
 | File | Responsibility |
 | --- | --- |
-| `SkMediaViewModel.kt` | Single `StateFlow<SkMediaUiState>`; permission check on resume, initial settings load, serialized refresh (`Mutex`), navigation state (`Screen`), selection, move/add/remove/update actions, snackbar messages. `displayedItems()` derives gallery filter or album contents. |
-| `SkMediaRoot.kt` | Scaffold: top bars per screen and selection mode, bottom navigation or selection action bar, hosts move dialog and viewer dialog, back handling. |
-| `GalleryScreen.kt` | Source filter chips, gallery/album grid, long-press selection, empty states, full-screen viewer (`HorizontalPager`; images via Coil, videos via `VideoView` autoplay). |
+| `SkMediaViewModel.kt` | Single `StateFlow<SkMediaUiState>`; permission check on resume, initial settings load, serialized refresh (`Mutex`), navigation state (`Screen`), selection, move/add/remove/update actions, blur toggle, snackbar messages. `displayedItems()` derives gallery filter or album contents. |
+| `SkMediaRoot.kt` | Scaffold: top bars only on Albums/Settings (gallery and album detail are bar-free), bottom navigation, hosts custom move/viewer dialogs, back handling. |
+| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space, long-press/drag multi-select, page bar (prev/next/numbers/refresh), bottom album-assignment chips (no horizontal swipe), gallery/album empty states, single-item viewer (`VideoView` for video), optional debug blur. |
 | `AlbumsScreen.kt` | Album cards with cover/count/relative path. |
 | `SettingsScreen.kt` | Permission status, album root editor, source list add/remove with validation. |
 | `MoveToAlbumDialog.kt` | Live album-name validation + path preview, existing album picker. |
@@ -49,9 +50,9 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 
 1. `MainActivity` creates `SkMediaViewModel` and calls `onResume()` (also on every `onResume`).
 2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
-3. UI renders `displayedItems()`; selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Long-press starts selection mode.
-4. Move flow: dialog confirms album name → `FileMover.moveToAlbum` on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts.
-5. Settings writes update DataStore, update state immediately, then refresh.
+3. UI renders `displayedItems()` in a fixed grid page; selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Long-press or drag adds paths to selection; tapping a bottom preset album moves the selection.
+4. Move flow: preset album chip → `FileMover.moveToAlbum` on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts.
+5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media.
 
 ## Key decisions
 
@@ -68,12 +69,14 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 JVM unit tests in `app/src/test/java/gay/fatty/skmedia/data/`:
 
 - `AlbumNamesTest`: mapping, trimming, Unicode/emoji, invalid characters/names, length limit.
+- `AlbumPresetsTest`: every preset album name is a valid album name.
+- `PaginationTest`: page-number token window keeps current page and bounds.
 - `MediaTypesTest`: classification, stems/extensions, sidecar matching.
 - `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, album discovery, labels.
 - `FileMoverTest`: nested moves, conflicts, sidecars, skips, pruning rules, missing files, invalid names.
 
 ## Known limitations
 
-- No delete/undo; no swipe between items inside video pages due to `VideoView` touch handling.
+- No delete/undo; viewer shows a single item without swipe navigation by design.
 - MediaStore notifications are best-effort; app always rescans filesystem directly.
 - Album root changes do not migrate existing albums.

@@ -32,19 +32,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import gay.fatty.skmedia.data.Album
 import gay.fatty.skmedia.data.MediaKind
-import java.io.File
 
 @Composable
 fun AlbumsScreen(
     albums: List<Album>,
     loading: Boolean,
+    blurMedia: Boolean,
     onOpen: (Album) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -66,7 +63,7 @@ fun AlbumsScreen(
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
             ) {
                 items(albums, key = { it.name }) { album ->
-                    AlbumCard(album = album, onClick = { onOpen(album) })
+                    AlbumCard(album = album, blurMedia = blurMedia, onClick = { onOpen(album) })
                 }
             }
         }
@@ -74,7 +71,7 @@ fun AlbumsScreen(
 }
 
 @Composable
-private fun AlbumCard(album: Album, onClick: () -> Unit) {
+private fun AlbumCard(album: Album, blurMedia: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Card(
         modifier = Modifier.fillMaxWidth().clip(shape).clickable(onClick = onClick),
@@ -89,13 +86,11 @@ private fun AlbumCard(album: Album, onClick: () -> Unit) {
             ) {
                 val cover = album.coverPath
                 if (cover != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(File(cover))
-                            .crossfade(true)
-                            .build(),
+                    BlurredMediaImage(
+                        path = cover,
                         contentDescription = album.name,
                         contentScale = ContentScale.Crop,
+                        blur = blurMedia,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

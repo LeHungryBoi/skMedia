@@ -43,6 +43,7 @@ data class SkMediaUiState(
     val selectedPaths: Set<String> = emptySet(),
     val screen: Screen = Screen.Gallery,
     val message: String? = null,
+    val blurMedia: Boolean = false,
 )
 
 fun SkMediaUiState.displayedItems(): List<MediaItem> {
@@ -77,7 +78,13 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             if (initializationJob?.isActive == true) return
             initializationJob = viewModelScope.launch {
                 val settings = settingsStore.load()
-                _uiState.update { it.copy(sources = settings.sources, albumRoot = settings.albumRoot) }
+                _uiState.update {
+                    it.copy(
+                        sources = settings.sources,
+                        albumRoot = settings.albumRoot,
+                        blurMedia = settings.blurMedia,
+                    )
+                }
                 refreshNow()
             }
         } else {
@@ -153,6 +160,25 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             val selected = state.selectedPaths
             state.copy(selectedPaths = if (path in selected) selected - path else selected + path)
         }
+    }
+
+    fun addSelection(paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        _uiState.update { state ->
+            val available = state.displayedItems().map { it.path }.toSet()
+            val additions = paths.filter { it in available }
+            if (additions.isEmpty()) {
+                state
+            } else {
+                state.copy(selectedPaths = state.selectedPaths + additions)
+            }
+        }
+    }
+
+    fun setBlurMedia(enabled: Boolean) {
+        if (_uiState.value.blurMedia == enabled) return
+        _uiState.update { it.copy(blurMedia = enabled) }
+        viewModelScope.launch { settingsStore.saveBlurMedia(enabled) }
     }
 
     fun clearSelection() {

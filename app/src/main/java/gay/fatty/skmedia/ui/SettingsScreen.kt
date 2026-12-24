@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ fun SettingsScreen(
     onAddSource: (String) -> Unit,
     onRemoveSource: (String) -> Unit,
     onSaveAlbumRoot: (String) -> Unit,
+    onToggleBlur: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var rootInput by remember(state.albumRoot) { mutableStateOf(state.albumRoot) }
@@ -207,6 +209,26 @@ fun SettingsScreen(
                         newSource = ""
                     }
                 }) { Text("添加") }
+            }
+        }
+
+        SectionCard(
+            title = "调试",
+            subtitle = "开启后模糊图库缩略图、相册封面和预览，避免调试时看到实际媒体内容。",
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "模糊所有媒体",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = state.blurMedia,
+                    onCheckedChange = onToggleBlur,
+                )
             }
         }
 
