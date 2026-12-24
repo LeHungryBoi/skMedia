@@ -53,7 +53,7 @@ fun MoveToAlbumDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("移动 $selectedCount 个文件到相册") },
+        title = { Text("加入 $selectedCount 个文件到相册") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -122,7 +122,7 @@ fun MoveToAlbumDialog(
             TextButton(
                 onClick = { (validation as? AlbumNameResult.Valid)?.let { onConfirm(it.name) } },
                 enabled = validation is AlbumNameResult.Valid,
-            ) { Text("移动") }
+            ) { Text("加入") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )

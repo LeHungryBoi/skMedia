@@ -104,8 +104,9 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onToggleSelectAll = viewModel::toggleSelectAll,
                     onExitSelection = viewModel::clearSelection,
                     onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
-                    onAssignAlbum = viewModel::moveSelectionToAlbum,
+                    onAssignAlbum = viewModel::assignSelectionToAlbum,
                     onCustomAlbum = { showCustomAlbumDialog = true },
+                    onConfirmAssignments = viewModel::confirmPendingAssignments,
                 )
                 is Screen.AlbumDetail -> AlbumDetailScreen(
                     state = state,
@@ -117,8 +118,9 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onToggleSelectAll = viewModel::toggleSelectAll,
                     onExitSelection = viewModel::clearSelection,
                     onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
-                    onAssignAlbum = viewModel::moveSelectionToAlbum,
+                    onAssignAlbum = viewModel::assignSelectionToAlbum,
                     onCustomAlbum = { showCustomAlbumDialog = true },
+                    onConfirmAssignments = viewModel::confirmPendingAssignments,
                 )
                 Screen.Albums -> AlbumsScreen(
                     albums = state.albums,
@@ -154,7 +156,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
             onDismiss = { showCustomAlbumDialog = false },
             onConfirm = { albumName ->
                 showCustomAlbumDialog = false
-                viewModel.moveSelectionToAlbum(albumName)
+                viewModel.assignSelectionToAlbum(albumName)
             },
         )
     }

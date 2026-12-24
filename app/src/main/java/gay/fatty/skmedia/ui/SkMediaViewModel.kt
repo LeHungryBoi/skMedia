@@ -9,7 +9,6 @@ import gay.fatty.skmedia.data.AlbumNames
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaRepository
 import gay.fatty.skmedia.data.MediaScanner
-import gay.fatty.skmedia.data.MoveOutcome
 import gay.fatty.skmedia.data.SettingsStore
 import gay.fatty.skmedia.data.SimulatedMedia
 import gay.fatty.skmedia.util.StoragePermission
@@ -44,6 +43,7 @@ data class SkMediaUiState(
     val albumItems: List<MediaItem> = emptyList(),
     val selectedSource: String? = null,
     val selectedPaths: Set<String> = emptySet(),
+    val pendingAssignments: Map<String, String> = emptyMap(),
     val selectionMode: Boolean = false,
     val screen: Screen = Screen.Gallery,
     val message: String? = null,
@@ -134,6 +134,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             val items = if (currentDetail == detailAlbum) albumItems else state.albumItems
             val displayed = if (state.screen is Screen.AlbumDetail) items else media
             val available = displayed.map { it.path }.toSet()
+            val availableAnywhere = (media + items).map { it.path }.toSet()
             val activeSources = state.activeSources()
             state.copy(
                 media = media,
@@ -142,6 +143,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                 loading = false,
                 initialized = true,
                 selectedPaths = state.selectedPaths intersect available,
+                pendingAssignments = state.pendingAssignments.filterKeys { it in availableAnywhere },
                 selectedSource = state.selectedSource?.takeIf { it in activeSources },
             )
         }
@@ -223,6 +225,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                         simulatedMediaPath = simulatedMediaDir.absolutePath,
                         selectedSource = null,
                         selectedPaths = emptySet(),
+                        pendingAssignments = emptyMap(),
                         selectionMode = false,
                     )
                 }
@@ -235,6 +238,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                         simulatedMediaEnabled = false,
                         selectedSource = null,
                         selectedPaths = emptySet(),
+                        pendingAssignments = emptyMap(),
                         selectionMode = false,
                     )
                 }
@@ -254,6 +258,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     simulatedMediaPath = simulatedMediaDir.absolutePath,
                     selectedSource = null,
                     selectedPaths = emptySet(),
+                    pendingAssignments = emptyMap(),
                     selectionMode = false,
                 )
             }
@@ -283,7 +288,11 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun moveSelectionToAlbum(rawAlbumName: String) {
+    /**
+     * Stages the currently selected files for [rawAlbumName] and clears the selection so the user
+     * can keep assigning other files to other albums before confirming the whole batch.
+     */
+    fun assignSelectionToAlbum(rawAlbumName: String) {
         val current = _uiState.value
         if (current.moving || current.selectedPaths.isEmpty()) return
         val validated = AlbumNames.validate(rawAlbumName)
@@ -292,18 +301,68 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val valid = validated as AlbumNameResult.Valid
-        val files = current.selectedPaths.map(::File)
+        val selected = current.selectedPaths
+        _uiState.update { state ->
+            state.copy(
+                pendingAssignments = state.pendingAssignments + selected.associateWith { valid.name },
+                selectedPaths = emptySet(),
+                selectionMode = false,
+            )
+        }
+        postMessage("已加入待移动：${selected.size} 项 → ${valid.name}")
+    }
 
+    fun confirmPendingAssignments() {
+        val current = _uiState.value
+        if (current.moving || current.pendingAssignments.isEmpty()) return
+        val pending = current.pendingAssignments
         viewModelScope.launch {
             _uiState.update { it.copy(moving = true) }
-            val outcome = repository.moveToAlbum(files, current.albumRoot, valid.name)
-            val keepSelection = outcome.moved == 0 && outcome.failures.isNotEmpty()
+            val groups = pending.entries.groupBy({ it.value }, { it.key })
+            var totalMoved = 0
+            var totalSidecars = 0
+            var totalSkipped = 0
+            val failures = ArrayList<String>()
+            val kept = HashMap<String, String>()
+            for ((albumName, paths) in groups) {
+                val validated = AlbumNames.validate(albumName)
+                if (validated is AlbumNameResult.Invalid) {
+                    failures += "$albumName：${validated.reason}"
+                    paths.forEach { kept[it] = albumName }
+                    continue
+                }
+                val valid = validated as AlbumNameResult.Valid
+                val outcome = repository.moveToAlbum(paths.map(::File), current.albumRoot, valid.name)
+                totalMoved += outcome.moved
+                totalSidecars += outcome.sidecarsMoved
+                totalSkipped += outcome.skipped
+                failures += outcome.failures.map { "${valid.name}：$it" }
+                val names = paths.map { File(it).name }.toSet()
+                val failedNames = outcome.failures
+                    .map { it.substringBefore("：") }
+                    .filter { it in names }
+                    .toSet()
+                val groupLevelFailure = outcome.failures.any { it.substringBefore("：") !in names }
+                for (path in paths) {
+                    val file = File(path)
+                    if (groupLevelFailure || (file.name in failedNames && file.exists())) {
+                        kept[path] = valid.name
+                    }
+                }
+            }
             _uiState.update { state ->
                 state.copy(
                     moving = false,
-                    selectedPaths = if (keepSelection) state.selectedPaths else emptySet(),
-                    selectionMode = if (keepSelection) state.selectionMode else false,
-                    message = outcomeMessage(outcome, valid.name),
+                    pendingAssignments = kept,
+                    selectedPaths = emptySet(),
+                    selectionMode = false,
+                    message = confirmOutcomeMessage(
+                        moved = totalMoved,
+                        sidecars = totalSidecars,
+                        skipped = totalSkipped,
+                        failures = failures,
+                        albumCount = groups.size,
+                    ),
                 )
             }
             refreshNow()
@@ -338,6 +397,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     sources = newSources,
                     selectedSource = state.selectedSource?.takeIf { it in newSources },
                     selectedPaths = emptySet(),
+                    pendingAssignments = emptyMap(),
                     selectionMode = false,
                 )
             }
@@ -368,6 +428,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     albumRoot = canonical,
                     albumItems = emptyList(),
                     selectedPaths = emptySet(),
+                    pendingAssignments = emptyMap(),
                     selectionMode = false,
                     screen = if (state.screen is Screen.AlbumDetail) Screen.Albums else state.screen,
                 )
@@ -397,21 +458,26 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         return if (duplicate) "该目录已在来源列表中" else null
     }
 
-    private fun outcomeMessage(outcome: MoveOutcome, albumName: String): String = buildString {
-        if (outcome.moved > 0) {
-            append("已移动 ${outcome.moved} 个文件")
-            if (outcome.sidecarsMoved > 0) append("（附带 ${outcome.sidecarsMoved} 个附属文件）")
-            append("到相册 $albumName")
+    private fun confirmOutcomeMessage(
+        moved: Int,
+        sidecars: Int,
+        skipped: Int,
+        failures: List<String>,
+        albumCount: Int,
+    ): String = buildString {
+        if (moved > 0) {
+            append("已移动 $moved 个文件到 $albumCount 个相册")
+            if (sidecars > 0) append("（附带 $sidecars 个附属文件）")
         }
-        if (outcome.skipped > 0) {
+        if (skipped > 0) {
             if (isNotEmpty()) append("；")
-            append("${outcome.skipped} 个文件已在该相册中")
+            append("$skipped 个文件已在目标相册")
         }
-        if (outcome.failures.isNotEmpty()) {
+        if (failures.isNotEmpty()) {
             if (isNotEmpty()) append("；")
-            append("失败 ${outcome.failures.size} 个：")
-            append(outcome.failures.take(2).joinToString("，"))
-            if (outcome.failures.size > 2) append(" 等")
+            append("失败 ${failures.size} 个：")
+            append(failures.take(2).joinToString("，"))
+            if (failures.size > 2) append(" 等")
         }
         if (isEmpty()) append("没有可移动的文件")
     }

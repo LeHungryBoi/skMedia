@@ -112,11 +112,13 @@ fun GalleryScreen(
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
+    onConfirmAssignments: () -> Unit,
 ) {
     val activeSources = state.activeSources()
     MediaPagerContent(
         items = items,
         selectedPaths = state.selectedPaths,
+        pendingAssignments = state.pendingAssignments,
         selectionMode = state.selectionMode,
         moving = state.moving,
         blurMedia = state.blurMedia,
@@ -161,6 +163,7 @@ fun GalleryScreen(
         onOpen = onOpen,
         onAssignAlbum = onAssignAlbum,
         onCustomAlbum = onCustomAlbum,
+        onConfirmAssignments = onConfirmAssignments,
     )
 }
 
@@ -177,11 +180,13 @@ fun AlbumDetailScreen(
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
+    onConfirmAssignments: () -> Unit,
 ) {
     val albumName = (state.screen as? Screen.AlbumDetail)?.albumName.orEmpty()
     MediaPagerContent(
         items = items,
         selectedPaths = state.selectedPaths,
+        pendingAssignments = state.pendingAssignments,
         selectionMode = state.selectionMode,
         moving = state.moving,
         blurMedia = state.blurMedia,
@@ -246,6 +251,7 @@ fun AlbumDetailScreen(
         onOpen = onOpen,
         onAssignAlbum = onAssignAlbum,
         onCustomAlbum = onCustomAlbum,
+        onConfirmAssignments = onConfirmAssignments,
     )
 }
 
@@ -253,6 +259,7 @@ fun AlbumDetailScreen(
 private fun MediaPagerContent(
     items: List<MediaItem>,
     selectedPaths: Set<String>,
+    pendingAssignments: Map<String, String>,
     selectionMode: Boolean,
     moving: Boolean,
     blurMedia: Boolean,
@@ -265,14 +272,12 @@ private fun MediaPagerContent(
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
+    onConfirmAssignments: () -> Unit,
 ) {
     val allSelected = items.isNotEmpty() && selectedPaths.containsAll(items.map { it.path })
+    val pendingAlbums = remember(pendingAssignments) { pendingAssignments.values.toSet() }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var targetAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(resetKey) { page = 0 }
-    LaunchedEffect(selectionMode) {
-        if (!selectionMode) targetAlbum = null
-    }
 
     Column(Modifier.fillMaxSize()) {
         header?.invoke()
@@ -334,8 +339,8 @@ private fun MediaPagerContent(
                             hPad = hPad,
                             vPad = vPad,
                             selectedPaths = selectedPaths,
+                            pendingAssignments = pendingAssignments,
                             selectionMode = selectionMode,
-                            targetAlbum = targetAlbum,
                             blurMedia = blurMedia,
                             onSelectPaths = onSelectPaths,
                             onToggleSelect = onToggleSelect,
@@ -348,11 +353,9 @@ private fun MediaPagerContent(
                             .height(pageBarHeight),
                         page = currentPage,
                         pageCount = pageCount,
-                        confirmEnabled = !moving &&
-                            targetAlbum != null &&
-                            selectedPaths.isNotEmpty(),
-                        targetAlbum = targetAlbum,
-                        onConfirm = { targetAlbum?.let(onAssignAlbum) },
+                        confirmEnabled = !moving && pendingAssignments.isNotEmpty(),
+                        pendingCount = pendingAssignments.size,
+                        onConfirm = onConfirmAssignments,
                         onPage = { page = it },
                     )
                 }
@@ -360,14 +363,13 @@ private fun MediaPagerContent(
         }
         AlbumAssignment(
             selectedCount = selectedPaths.size,
+            pendingCount = pendingAssignments.size,
+            pendingAlbums = pendingAlbums,
             selectionMode = selectionMode,
             allSelected = allSelected,
             enabled = !moving,
-            targetAlbum = targetAlbum,
             onToggleSelectAll = onToggleSelectAll,
-            onSelectTarget = { album ->
-                targetAlbum = if (targetAlbum == album) null else album
-            },
+            onAssignAlbum = onAssignAlbum,
             onCustomAlbum = onCustomAlbum,
         )
     }
@@ -497,12 +499,13 @@ private fun shortSourceLabel(path: String): String {
 @Composable
 private fun AlbumAssignment(
     selectedCount: Int,
+    pendingCount: Int,
+    pendingAlbums: Set<String>,
     selectionMode: Boolean,
     allSelected: Boolean,
     enabled: Boolean,
-    targetAlbum: String?,
     onToggleSelectAll: () -> Unit,
-    onSelectTarget: (String) -> Unit,
+    onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
 ) {
     RecessedDivider()
@@ -516,10 +519,12 @@ private fun AlbumAssignment(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (selectionMode) {
-                    "已选 $selectedCount 项 · 选目标后点 ✓ 确认"
-                } else {
-                    "点图片选择 · 长按预览 · 拖动多选"
+                text = when {
+                    selectedCount > 0 && pendingCount > 0 ->
+                        "已选 $selectedCount 项 · 点相册加入待移动（已有 $pendingCount 项）"
+                    selectedCount > 0 -> "已选 $selectedCount 项 · 点相册加入待移动"
+                    pendingCount > 0 -> "待确认 $pendingCount 项 · 点 ✓ 确认移动"
+                    else -> "点图片选择 · 长按预览 · 拖动多选"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontSize = 13.sp,
@@ -567,9 +572,9 @@ private fun AlbumAssignment(
                 group.albums.forEach { album ->
                     AlbumChip(
                         name = album,
-                        enabled = enabled && selectionMode,
-                        selected = targetAlbum == album,
-                        onClick = { onSelectTarget(album) },
+                        enabled = enabled && selectedCount > 0,
+                        selected = album in pendingAlbums,
+                        onClick = { onAssignAlbum(album) },
                     )
                 }
             }
@@ -654,7 +659,7 @@ private fun PageBar(
     page: Int,
     pageCount: Int,
     confirmEnabled: Boolean,
-    targetAlbum: String?,
+    pendingCount: Int,
     onConfirm: () -> Unit,
     onPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -708,7 +713,7 @@ private fun PageBar(
         }
         ConfirmButton(
             enabled = confirmEnabled,
-            targetAlbum = targetAlbum,
+            pendingCount = pendingCount,
             onClick = onConfirm,
         )
     }
@@ -717,7 +722,7 @@ private fun PageBar(
 @Composable
 private fun ConfirmButton(
     enabled: Boolean,
-    targetAlbum: String?,
+    pendingCount: Int,
     onClick: () -> Unit,
 ) {
     val background = if (enabled) {
@@ -740,7 +745,7 @@ private fun ConfirmButton(
     ) {
         Icon(
             imageVector = Icons.Default.Check,
-            contentDescription = targetAlbum?.let { "确认移动到 $it" } ?: "确认",
+            contentDescription = if (pendingCount > 0) "确认移动 $pendingCount 项" else "确认",
             tint = tint,
             modifier = Modifier.size(28.dp),
         )
@@ -828,8 +833,8 @@ private fun MediaPageGrid(
     hPad: Dp,
     vPad: Dp,
     selectedPaths: Set<String>,
+    pendingAssignments: Map<String, String>,
     selectionMode: Boolean,
-    targetAlbum: String?,
     blurMedia: Boolean,
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
@@ -983,7 +988,7 @@ private fun MediaPageGrid(
                                 item = item,
                                 selected = item.path in selectedPaths,
                                 selectionMode = selectionMode,
-                                targetAlbum = targetAlbum,
+                                pendingAlbum = pendingAssignments[item.path],
                                 blurMedia = blurMedia,
                                 modifier = Modifier
                                     .width(cellWidth)
@@ -1008,7 +1013,7 @@ private fun MediaThumbnail(
     item: MediaItem,
     selected: Boolean,
     selectionMode: Boolean,
-    targetAlbum: String?,
+    pendingAlbum: String?,
     blurMedia: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -1038,14 +1043,14 @@ private fun MediaThumbnail(
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                 )
             }
-            if (selected && targetAlbum != null) {
+            if (pendingAlbum != null) {
                 Box(
                     Modifier
                         .matchParentSize()
                         .background(Color.Black.copy(alpha = 0.62f)),
                 )
                 Text(
-                    text = targetAlbum,
+                    text = pendingAlbum,
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = 14.sp,
