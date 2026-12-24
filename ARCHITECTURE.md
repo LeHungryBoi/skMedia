@@ -1,0 +1,77 @@
+# skMedia Architecture
+
+## Overview
+
+Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing downloaded photos/videos on-device storage. No network access. File operations use direct `java.io.File` access under `/storage/emulated/0` with `MANAGE_EXTERNAL_STORAGE` (Android 11+) or legacy storage permission.
+
+- Package: `gay.fatty.skmedia`
+- minSdk 26, targetSdk/compileSdk 36 (36.1)
+- UI: Compose BOM 2026.06.01, Material 3, Coil 2.7.0 (`coil-compose`, `coil-video`, `coil-gif`)
+- Persistence: Preferences DataStore (`skmedia_settings`)
+
+## Modules and responsibilities
+
+### `data/` (pure JVM where possible, unit-tested)
+
+| File | Responsibility |
+| --- | --- |
+| `MediaTypes.kt` | Extension → `MediaKind` (image/video), stem/extension helpers, sidecar (`.description`, `.info.json`, etc.) matching. |
+| `MediaModels.kt` | `MediaItem` (path, name, kind, size, mtime, sourceRoot) and `Album` (name, relativePath, dirPath, count, cover). |
+| `AlbumNames.kt` | Validates album names and maps `ABCD` → `root/A/B/C/D` segments. Rejects empty, `.`, control, `/\:*?"<>|`, >48 chars. |
+| `MediaScanner.kt` | Recursive source scan (skips hidden and symlinked dirs, dedupes overlapping sources, sorts newest first); album discovery (dirs directly containing media become albums named by concatenated relative segments); single-album scan; `sourceLabel` display helper. |
+| `FileMover.kt` | Moves selected media into album dirs: creates nested dirs, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty dirs inside album root only. |
+| `SettingsStore.kt` | DataStore for `sources` (newline-separated list) and `album_root`; defaults computed from external storage root. |
+| `MediaRepository.kt` | Coroutine/IO wrapper around scanner and mover; notifies `MediaScannerConnection` about moved media. |
+
+### `util/StoragePermission.kt`
+
+- `isGranted`: `Environment.isExternalStorageManager()` on API 30+; legacy READ/WRITE check below.
+- `openAllFilesSettings`: launches app-specific “All files access” screen, falling back to the global list screen.
+
+### `SkMediaApp.kt`
+
+- Application-scoped Coil `ImageLoader` with `ImageDecoderDecoder`/`GifDecoder` and `VideoFrameDecoder` so GIFs and video first frames render in the grid.
+
+### `ui/`
+
+| File | Responsibility |
+| --- | --- |
+| `SkMediaViewModel.kt` | Single `StateFlow<SkMediaUiState>`; permission check on resume, initial settings load, serialized refresh (`Mutex`), navigation state (`Screen`), selection, move/add/remove/update actions, snackbar messages. `displayedItems()` derives gallery filter or album contents. |
+| `SkMediaRoot.kt` | Scaffold: top bars per screen and selection mode, bottom navigation or selection action bar, hosts move dialog and viewer dialog, back handling. |
+| `GalleryScreen.kt` | Source filter chips, gallery/album grid, long-press selection, empty states, full-screen viewer (`HorizontalPager`; images via Coil, videos via `VideoView` autoplay). |
+| `AlbumsScreen.kt` | Album cards with cover/count/relative path. |
+| `SettingsScreen.kt` | Permission status, album root editor, source list add/remove with validation. |
+| `MoveToAlbumDialog.kt` | Live album-name validation + path preview, existing album picker. |
+| `PermissionScreen.kt` | Explains why access is needed and triggers the system grant flow. |
+| `theme/Theme.kt` | Material 3 dynamic color (API 31+) with light/dark fallback. |
+
+## Data flow
+
+1. `MainActivity` creates `SkMediaViewModel` and calls `onResume()` (also on every `onResume`).
+2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
+3. UI renders `displayedItems()`; selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Long-press starts selection mode.
+4. Move flow: dialog confirms album name → `FileMover.moveToAlbum` on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts.
+5. Settings writes update DataStore, update state immediately, then refresh.
+
+## Key decisions
+
+- **Direct file access over MediaStore**: moving arbitrary files between nested folders under `skMedia` requires filesystem operations; `MANAGE_EXTERNAL_STORAGE` makes this reliable on Android 11+.
+- **Album name = path segments**: follows the requested "ABCD → A/B/C/D" layout. Album discovery derives the name from directory chain segments and only at directories directly containing media, so intermediate prefix dirs are not listed as albums.
+- **Sidecar handling**: ytdlnis-style `.description`/`.info.json` files stay attached to their media when moved and get the same conflict suffix.
+- **Selection state in ViewModel**: survives recomposition/rotation; dialog/viewer local UI state is `remember`/`rememberSaveable`.
+- **No database**: filesystem is the source of truth; DataStore only holds settings.
+
+## Tests
+
+JVM unit tests in `app/src/test/java/gay/fatty/skmedia/data/`:
+
+- `AlbumNamesTest`: mapping, trimming, Unicode/emoji, invalid characters/names, length limit.
+- `MediaTypesTest`: classification, stems/extensions, sidecar matching.
+- `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, album discovery, labels.
+- `FileMoverTest`: nested moves, conflicts, sidecars, skips, pruning rules, missing files, invalid names.
+
+## Known limitations
+
+- No delete/undo; no swipe between items inside video pages due to `VideoView` touch handling.
+- MediaStore notifications are best-effort; app always rescans filesystem directly.
+- Album root changes do not migrate existing albums.
