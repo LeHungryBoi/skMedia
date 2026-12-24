@@ -18,7 +18,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | `MediaTypes.kt` | Extension → `MediaKind` (image/video), stem/extension helpers, sidecar (`.description`, `.info.json`, etc.) matching. |
 | `MediaModels.kt` | `MediaItem` (path, name, kind, size, mtime, sourceRoot) and `Album` (name, relativePath, dirPath, count, cover). |
 | `AlbumNames.kt` | Validates album names; one album name maps to one folder `<root>/<name>`. Rejects empty, `.`, control, `/\:*?"<>|`, >48 chars; spaces/emoji stay in the single folder name. |
-| `AlbumPresets.kt` | Bottom album-assignment presets: `Google Photo` and `Telegram` album name lists. |
+| `AlbumPresets.kt` | Bottom album-assignment presets. Keeps verbatim `rawGooglePhoto` / `rawTelegram` reference lists; curated groups are `统一` (albums present in both, with explicit Telegram-to-Google alias map), `仅 Google Photo`, and `仅 Telegram`. `tt` / `k1` are excluded from displayed presets. |
 | `SimulatedMedia.kt` | Debug-only simulated media: generates 60 images under app-specific external files; uses local git-ignored sample asset when present, otherwise placeholder colors. `ensure` only generates when the directory is missing, so moved-away files are not recreated on restart; only explicit reset regenerates all 60. |
 | `MediaScanner.kt` | Recursive source scan (skips hidden and symlinked dirs, dedupes overlapping sources, sorts newest first); album discovery (dirs directly containing media become albums named by concatenated relative segments); single-album scan; `sourceLabel` display helper. |
 | `FileMover.kt` | Moves selected media into a single album folder: creates the folder, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty album dirs inside album root only. |
@@ -75,7 +75,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 JVM unit tests in `app/src/test/java/gay/fatty/skmedia/data/`:
 
 - `AlbumNamesTest`: single-folder mapping, trimming, Unicode/emoji, invalid characters/names, length limit.
-- `AlbumPresetsTest`: every preset album name is a valid album name.
+- `AlbumPresetsTest`: every preset album name is valid; raw lists preserved; `tt`/`k1` excluded; groups are duplicate-free and cover the expected unified / one-sided albums; alias targets exist.
 - `PaginationTest`: page-number token window keeps current page and bounds.
 - `MediaTypesTest`: classification, stems/extensions, sidecar matching.
 - `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, single-folder album discovery, labels, album-root overlap and filed-in-album exclusion.

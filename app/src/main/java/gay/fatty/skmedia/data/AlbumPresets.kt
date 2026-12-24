@@ -3,7 +3,11 @@ package gay.fatty.skmedia.data
 data class AlbumGroup(val title: String, val albums: List<String>)
 
 object AlbumPresets {
-    val googlePhoto: List<String> = listOf(
+    /**
+     * Raw playlist snapshots kept verbatim for reference. Do not edit these when curating the
+     * bottom album buttons; add/tweak aliases or [removedFromPresets] below instead.
+     */
+    val rawGooglePhoto: List<String> = listOf(
         "胖熊🐻",
         "身材",
         "AI",
@@ -59,7 +63,7 @@ object AlbumPresets {
         "爺ai",
     )
 
-    val telegram: List<String> = listOf(
+    val rawTelegram: List<String> = listOf(
         "AI",
         "身材",
         "【応援】スポーツ少年少女",
@@ -91,8 +95,44 @@ object AlbumPresets {
         "爺ai",
     )
 
-    val groups: List<AlbumGroup> = listOf(
-        AlbumGroup("Google Photo", googlePhoto),
-        AlbumGroup("Telegram", telegram),
+    /** Albums intentionally hidden from the app's preset buttons (raw lists stay untouched). */
+    val removedFromPresets: Set<String> = setOf("tt", "k1")
+
+    /**
+     * Telegram spellings of albums that correspond to a canonical Google Photo album name.
+     * Keys are raw Telegram names; values must exist in [googlePhoto].
+     */
+    val telegramAliases: Map<String, String> = mapOf(
+        "野裸" to "🏃野裸🏃",
+        "相撲" to "🍣相撲🤼",
+        "賤逼" to "贱逼👑👾",
+        "街拍" to "街拍🎞️",
+        "Marc's 雄畜" to "marc's 雄畜",
+        "杰瑞" to "#杰瑞 #RubberJerry2023",
+        "水产店胖子" to "aiChar 水产店胖子",
+        "AI角色 hero" to "hero",
     )
+
+    val googlePhoto: List<String> = rawGooglePhoto.filterNot { it in removedFromPresets }
+
+    val telegram: List<String> = rawTelegram.filterNot { it in removedFromPresets }
+
+    val unified: List<String>
+    val googleOnly: List<String>
+    val telegramOnly: List<String>
+
+    init {
+        val googleSet = googlePhoto.toSet()
+        val canonicalTelegram = telegram.map { telegramAliases[it] ?: it }
+        val telegramSet = canonicalTelegram.toSet()
+        unified = googlePhoto.filter { it in telegramSet }
+        googleOnly = googlePhoto.filterNot { it in telegramSet }
+        telegramOnly = telegram.filter { (telegramAliases[it] ?: it) !in googleSet }
+    }
+
+    val groups: List<AlbumGroup> = buildList {
+        add(AlbumGroup("统一", unified))
+        add(AlbumGroup("仅 Google Photo", googleOnly))
+        add(AlbumGroup("仅 Telegram", telegramOnly))
+    }.filter { it.albums.isNotEmpty() }
 }

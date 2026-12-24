@@ -528,7 +528,7 @@ private fun AlbumAssignment(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().height(24.dp),
@@ -570,8 +570,8 @@ private fun AlbumAssignment(
             Text(
                 text = group.title,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.35f),
@@ -580,11 +580,11 @@ private fun AlbumAssignment(
                     ),
                 ),
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 4.dp, bottom = 1.dp),
+                modifier = Modifier.padding(top = 3.dp, bottom = 1.dp),
             )
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 group.albums.forEach { album ->
@@ -601,8 +601,8 @@ private fun AlbumAssignment(
 }
 
 private fun compactChipTextStyle() = androidx.compose.ui.text.TextStyle(
-    fontSize = 14.sp,
-    lineHeight = 17.sp,
+    fontSize = 15.sp,
+    lineHeight = 18.sp,
 )
 
 @Composable
@@ -624,9 +624,9 @@ private fun AlbumChip(
     }
     Box(
         modifier = Modifier
-            .skeuoRaised(container, RoundedCornerShape(5.dp), if (enabled) 1f else 0.5f)
+            .skeuoRaised(container, RoundedCornerShape(6.dp), if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
         Text(
             text = name,
