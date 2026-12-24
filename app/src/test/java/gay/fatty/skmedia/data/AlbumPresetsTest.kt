@@ -45,10 +45,13 @@ class AlbumPresetsTest {
             listOf("统一", "仅 Google Photo", "仅 Telegram"),
             AlbumPresets.groups.map { it.title },
         )
-        assertEquals(58, all.size)
-        assertEquals(21, AlbumPresets.unified.size)
-        assertEquals(30, AlbumPresets.googleOnly.size)
-        assertEquals(7, AlbumPresets.telegramOnly.size)
+        assertEquals(57, all.size)
+        assertEquals(22, AlbumPresets.unified.size)
+        assertEquals(29, AlbumPresets.googleOnly.size)
+        assertEquals(6, AlbumPresets.telegramOnly.size)
+        assertTrue("胖熊🐻" in AlbumPresets.unified)
+        assertFalse("胖熊🐻" in AlbumPresets.googleOnly)
+        assertFalse("胖太" in AlbumPresets.telegramOnly)
     }
 
     @Test

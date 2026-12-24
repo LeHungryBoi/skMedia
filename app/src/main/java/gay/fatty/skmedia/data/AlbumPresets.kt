@@ -103,6 +103,7 @@ object AlbumPresets {
      * Keys are raw Telegram names; values must exist in [googlePhoto].
      */
     val telegramAliases: Map<String, String> = mapOf(
+        "胖太" to "胖熊🐻",
         "野裸" to "🏃野裸🏃",
         "相撲" to "🍣相撲🤼",
         "賤逼" to "贱逼👑👾",
