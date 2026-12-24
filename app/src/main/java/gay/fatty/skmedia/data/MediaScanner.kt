@@ -93,8 +93,7 @@ object MediaScanner {
     }
 
     fun scanAlbum(root: File, albumName: String): List<MediaItem> {
-        val valid = AlbumNames.validate(albumName) as? AlbumNameResult.Valid ?: return emptyList()
-        val dir = AlbumNames.dirFor(root, valid.segments)
+        val dir = AlbumNames.dirFor(root, albumName) ?: return emptyList()
         if (!dir.isDirectory) return emptyList()
         val result = ArrayList<MediaItem>()
         for (child in dir.listFiles().orEmpty()) {
@@ -107,27 +106,22 @@ object MediaScanner {
     fun listAlbums(root: File): List<Album> {
         if (!root.isDirectory) return emptyList()
         val albums = ArrayList<Album>()
-        val stack = ArrayDeque<Pair<File, List<String>>>()
-        stack.addLast(root to emptyList())
-        while (stack.isNotEmpty()) {
-            val (dir, segments) = stack.removeLast()
-            val children = dir.listFiles() ?: continue
+        for (dir in root.listFiles().orEmpty()) {
+            if (dir.name.startsWith(".") || !dir.isDirectory || isSymlink(dir)) continue
+            val children = dir.listFiles().orEmpty()
             var count = 0
             var cover: File? = null
             for (child in children) {
                 if (child.name.startsWith(".")) continue
-                if (child.isDirectory) {
-                    if (!isSymlink(child)) stack.addLast(child to segments + child.name)
-                } else if (child.isFile && MediaTypes.kindOf(child.name) != null) {
+                if (child.isFile && MediaTypes.kindOf(child.name) != null) {
                     count++
                     if (cover == null || child.lastModified() > cover.lastModified()) cover = child
                 }
             }
-            if (segments.isNotEmpty() && count > 0) {
-                val relative = AlbumNames.relativePath(segments)
+            if (count > 0) {
                 albums += Album(
-                    name = segments.joinToString(""),
-                    relativePath = relative,
+                    name = dir.name,
+                    relativePath = dir.name,
                     dirPath = dir.absolutePath,
                     itemCount = count,
                     coverPath = cover?.absolutePath,

@@ -64,16 +64,16 @@ fun MoveToAlbumDialog(
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("相册名") },
-                    placeholder = { Text("例如 ABCD") },
+                    placeholder = { Text("例如 胖熊🐻") },
                     singleLine = true,
                     isError = name.isNotEmpty() && validation is AlbumNameResult.Invalid,
                     supportingText = {
                         when (validation) {
                             is AlbumNameResult.Valid -> Text(
-                                "→ $rootLeaf/${validation.segments.joinToString("/")}",
+                                "→ $rootLeaf/${validation.name}",
                             )
                             is AlbumNameResult.Invalid -> Text(
-                                if (name.isEmpty()) "每个字符会变成一级文件夹" else validation.reason,
+                                if (name.isEmpty()) "相册名会作为根目录下的一个文件夹" else validation.reason,
                             )
                         }
                     },

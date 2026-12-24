@@ -51,7 +51,7 @@ fun AlbumsScreen(
             albums.isEmpty() -> EmptyState(
                 icon = Icons.Default.PhotoAlbum,
                 title = "还没有相册",
-                subtitle = "在图库中长按选择文件，再点“移动到相册”。相册名 ABCD 会变成文件夹 A/B/C/D。",
+                subtitle = "在图库中选择文件，再点目标相册和确认。每个相册是根目录下的一个文件夹（例如 skMedia/相册名）。",
                 actionLabel = "刷新",
                 onAction = onRefresh,
             )

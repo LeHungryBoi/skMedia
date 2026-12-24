@@ -18,13 +18,13 @@ class FileMoverTest {
     }
 
     @Test
-    fun `moves selected files into nested album directories`() {
+    fun `moves selected files into a single folder named after the album`() {
         val root = File(tempFolder.root, "skMedia")
         val source = File(tempFolder.root, "Download/X")
         val a = writeFile(source, "a.jpg", "AAA")
         val b = writeFile(source, "b.mp4", "BBB")
 
-        val outcome = FileMover.moveToAlbum(listOf(a, b), root, "ABCD")
+        val outcome = FileMover.moveToAlbum(listOf(a, b), root, "🤏🐣")
 
         assertEquals(2, outcome.moved)
         assertEquals(0, outcome.skipped)
@@ -33,9 +33,10 @@ class FileMoverTest {
         assertFalse(b.exists())
         assertTrue(source.isDirectory)
 
-        val album = File(File(File(File(root, "A"), "B"), "C"), "D")
+        val album = File(root, "🤏🐣")
         assertEquals("AAA", File(album, "a.jpg").readText())
         assertEquals("BBB", File(album, "b.mp4").readText())
+        assertFalse(File(File(root, "🤏"), "🐣").exists())
         assertEquals(2, outcome.movedMediaPaths.size)
         assertTrue(outcome.movedMediaPaths.all { it.startsWith(album.absolutePath) })
     }
@@ -43,7 +44,7 @@ class FileMoverTest {
     @Test
     fun `renames conflicting file names instead of overwriting`() {
         val root = File(tempFolder.root, "skMedia")
-        val album = File(File(File(File(root, "A"), "B"), "C"), "D")
+        val album = File(root, "ABCD")
         writeFile(album, "a.jpg", "old")
         val source = File(tempFolder.root, "src")
         val incoming = writeFile(source, "a.jpg", "new")
@@ -69,7 +70,7 @@ class FileMoverTest {
 
         assertEquals(1, outcome.moved)
         assertEquals(2, outcome.sidecarsMoved)
-        val album = File(File(root, "Y"), "T")
+        val album = File(root, "YT")
         assertEquals("video", File(album, "clip.mp4").readText())
         assertEquals("desc", File(album, "clip.description").readText())
         assertEquals("info", File(album, "clip.info.json").readText())
@@ -104,9 +105,9 @@ class FileMoverTest {
     }
 
     @Test
-    fun `prunes empty album directories when moving out`() {
+    fun `prunes empty album directory when moving files out`() {
         val root = File(tempFolder.root, "skMedia")
-        val oldAlbum = File(File(File(File(root, "A"), "B"), "C"), "D")
+        val oldAlbum = File(root, "ABCD")
         val file = writeFile(oldAlbum, "a.jpg", "A")
 
         val outcome = FileMover.moveToAlbum(listOf(file), root, "Z")
@@ -114,29 +115,27 @@ class FileMoverTest {
         assertEquals(1, outcome.moved)
         val newAlbum = File(root, "Z")
         assertEquals("A", File(newAlbum, "a.jpg").readText())
-        assertFalse(File(root, "A").exists())
+        assertFalse(oldAlbum.exists())
         assertTrue(root.isDirectory)
     }
 
     @Test
-    fun `pruning stops at non-empty shared directories`() {
+    fun `pruning keeps other album directories`() {
         val root = File(tempFolder.root, "skMedia")
-        val oldAlbum = File(File(File(File(root, "A"), "B"), "C"), "D")
+        val oldAlbum = File(root, "ABCD")
         val file = writeFile(oldAlbum, "a.jpg", "A")
-        val sibling = writeFile(File(File(File(File(root, "A"), "B"), "C"), "E"), "e.jpg", "E")
+        val sibling = writeFile(File(root, "ABCE"), "e.jpg", "E")
 
         val outcome = FileMover.moveToAlbum(listOf(file), root, "Z")
 
         assertEquals(1, outcome.moved)
         assertFalse(oldAlbum.exists())
-        // "C" still contains the non-empty "E" branch, so pruning stops there.
-        assertTrue(File(File(File(root, "A"), "B"), "C").isDirectory)
         assertTrue(sibling.exists())
         assertTrue(File(root, "Z/a.jpg").exists())
     }
 
     @Test
-    fun `reports missing files and removes empty newly created album directories`() {
+    fun `reports missing files and removes newly created empty album directory`() {
         val root = File(tempFolder.root, "skMedia")
         val missing = File(tempFolder.root, "src/gone.jpg")
 
@@ -144,7 +143,7 @@ class FileMoverTest {
 
         assertEquals(0, outcome.moved)
         assertEquals(1, outcome.failures.size)
-        assertFalse(File(root, "N").exists())
+        assertFalse(File(root, "NEW").exists())
         assertTrue(!root.exists() || root.list().isNullOrEmpty())
     }
 
@@ -171,7 +170,7 @@ class FileMoverTest {
         FileMover.moveToAlbum(listOf(file), root, "AB")
 
         assertTrue(source.isDirectory)
-        assertTrue(File(File(File(root, "A"), "B"), "a.jpg").exists())
+        assertTrue(File(File(root, "AB"), "a.jpg").exists())
     }
 
     @Test

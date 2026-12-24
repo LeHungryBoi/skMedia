@@ -1,6 +1,7 @@
 package gay.fatty.skmedia.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -12,29 +13,38 @@ class AlbumNamesTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `maps each character to one nested directory`() {
+    fun `maps album name to one folder`() {
         val result = AlbumNames.validate("ABCD") as AlbumNameResult.Valid
         assertEquals("ABCD", result.name)
-        assertEquals(listOf("A", "B", "C", "D"), result.segments)
 
         val root = tempFolder.newFolder("root")
-        val expected = File(File(File(File(root, "A"), "B"), "C"), "D")
-        assertEquals(expected, AlbumNames.dirFor(root, result.segments))
+        assertEquals(File(root, "ABCD"), AlbumNames.dirFor(root, "ABCD"))
     }
 
     @Test
-    fun `trims surrounding whitespace and keeps inner spaces`() {
+    fun `trims surrounding whitespace and keeps inner spaces in one folder name`() {
         val result = AlbumNames.validate("  A B  ") as AlbumNameResult.Valid
         assertEquals("A B", result.name)
-        assertEquals(listOf("A", " ", "B"), result.segments)
+        val root = tempFolder.newFolder("root")
+        assertEquals(File(root, "A B"), AlbumNames.dirFor(root, "A B"))
+        assertFalse(File(root, "A").exists())
     }
 
     @Test
-    fun `accepts unicode code points including emoji as single segments`() {
+    fun `keeps multi-codepoint emoji album names as one folder`() {
+        val name = "🤏🐣"
+        val result = AlbumNames.validate(name) as AlbumNameResult.Valid
+        assertEquals(name, result.name)
+
+        val root = tempFolder.newFolder("root")
+        assertEquals(File(root, "🤏🐣"), AlbumNames.dirFor(root, name))
+        assertFalse(File(File(root, "🤏"), "🐣").exists())
+    }
+
+    @Test
+    fun `accepts unicode code points including emoji`() {
         val result = AlbumNames.validate("猫A😀") as AlbumNameResult.Valid
         assertEquals("猫A😀", result.name)
-        assertEquals(listOf("猫", "A", "😀"), result.segments)
-        assertEquals(3, result.segments.size)
     }
 
     @Test
@@ -73,6 +83,6 @@ class AlbumNamesTest {
     fun `dirFor returns null for invalid names`() {
         val root = tempFolder.newFolder("root")
         assertEquals(null, AlbumNames.dirFor(root, "A/B"))
-        assertTrue(AlbumNames.dirFor(root, "AB")!!.endsWith(File("A/B")))
+        assertEquals(File(root, "AB"), AlbumNames.dirFor(root, "AB"))
     }
 }

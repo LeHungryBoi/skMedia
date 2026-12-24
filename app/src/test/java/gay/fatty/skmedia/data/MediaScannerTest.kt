@@ -62,47 +62,49 @@ class MediaScannerTest {
     }
 
     @Test
-    fun `lists albums from nested character directories`() {
+    fun `lists albums from single-folder album directories`() {
         val root = tempFolder.newFolder("skMedia")
-        val albumDirs = File(File(File(File(root, "A"), "B"), "C"), "D")
-        writeFile(albumDirs, "old.jpg", modified = 1_000L)
-        writeFile(albumDirs, "new.mp4", modified = 2_000L)
-        writeFile(albumDirs, "notes.txt", modified = 3_000L)
-        val xy = File(File(root, "X"), "Y")
-        writeFile(xy, "clip.mp4", modified = 4_000L)
-        File(root, "Z/Empty").mkdirs()
+        val abcd = File(root, "ABCD")
+        writeFile(abcd, "old.jpg", modified = 1_000L)
+        writeFile(abcd, "new.mp4", modified = 2_000L)
+        writeFile(abcd, "notes.txt", modified = 3_000L)
+        writeFile(File(root, "XY"), "clip.mp4", modified = 4_000L)
+        File(root, "Empty").mkdirs()
+        // Old-style nested folders are not albums any more.
+        writeFile(File(File(root, "🤏"), "🐣"), "old-nested.jpg", modified = 5_000L)
 
         val albums = MediaScanner.listAlbums(root)
 
         assertEquals(listOf("ABCD", "XY"), albums.map { it.name })
-        val abcd = albums.first { it.name == "ABCD" }
-        assertEquals("A/B/C/D", abcd.relativePath)
-        assertEquals(2, abcd.itemCount)
-        assertEquals(File(albumDirs, "new.mp4").absolutePath, abcd.coverPath)
-        assertEquals(MediaKind.VIDEO, abcd.coverKind)
+        val album = albums.first { it.name == "ABCD" }
+        assertEquals("ABCD", album.relativePath)
+        assertEquals(2, album.itemCount)
+        assertEquals(File(abcd, "new.mp4").absolutePath, album.coverPath)
+        assertEquals(MediaKind.VIDEO, album.coverKind)
         val xyAlbum = albums.first { it.name == "XY" }
-        assertEquals("X/Y", xyAlbum.relativePath)
+        assertEquals("XY", xyAlbum.relativePath)
         assertEquals(1, xyAlbum.itemCount)
     }
 
     @Test
-    fun `distinguishes album prefix that contains media from intermediate directories`() {
+    fun `ignores nested folders inside an album or album root`() {
         val root = tempFolder.newFolder("skMedia")
-        val pq = File(File(root, "P"), "Q")
-        writeFile(pq, "one.jpg")
-        writeFile(File(pq, "R"), "two.jpg")
+        val album = File(root, "Album")
+        writeFile(album, "a.jpg")
+        writeFile(File(album, "Sub"), "inner.jpg")
+        writeFile(File(File(root, "Prefix"), "Child"), "only.jpg")
 
         val albums = MediaScanner.listAlbums(root)
 
-        assertEquals(listOf("PQ", "PQR"), albums.map { it.name })
-        assertEquals(1, albums.first { it.name == "PQ" }.itemCount)
-        assertEquals(1, albums.first { it.name == "PQR" }.itemCount)
+        assertEquals(listOf("Album"), albums.map { it.name })
+        assertEquals(1, albums.single().itemCount)
+        assertEquals(listOf("a.jpg"), MediaScanner.scanAlbum(root, "Album").map { it.name })
     }
 
     @Test
     fun `lists only direct media of one album sorted newest first`() {
         val root = tempFolder.newFolder("skMedia")
-        val dir = File(File(File(File(root, "A"), "B"), "C"), "D")
+        val dir = File(root, "ABCD")
         writeFile(dir, "old.jpg", modified = 1_000L)
         writeFile(dir, "new.mp4", modified = 2_000L)
         writeFile(dir, "skip.description", modified = 3_000L)
@@ -118,6 +120,9 @@ class MediaScannerTest {
         val root = tempFolder.newFolder("skMedia")
         assertTrue(MediaScanner.scanAlbum(root, "A/B").isEmpty())
         assertTrue(MediaScanner.scanAlbum(root, "NOPE").isEmpty())
+        val oldNested = File(File(root, "A"), "B")
+        writeFile(oldNested, "old.jpg")
+        assertTrue(MediaScanner.scanAlbum(root, "AB").isEmpty())
     }
 
     @Test
@@ -126,7 +131,7 @@ class MediaScannerTest {
         val source = File(base, "source")
         val albumRoot = File(source, "album")
         val galleryFile = writeFile(source, "keep.jpg")
-        val albumFile = writeFile(File(albumRoot, "A/B"), "hidden.jpg")
+        val albumFile = writeFile(File(albumRoot, "Album"), "hidden.jpg")
 
         val scanned = MediaScanner.scanSources(listOf(source.absolutePath))
         val visible = MediaScanner.excludeUnderAlbumRoot(scanned, albumRoot.absolutePath)
@@ -140,7 +145,7 @@ class MediaScannerTest {
         val base = tempFolder.newFolder("filed")
         val source = File(base, "source")
         val albumRoot = File(base, "skMedia")
-        val albumDir = File(File(albumRoot, "A"), "B")
+        val albumDir = File(albumRoot, "🤏🐣")
         writeFile(source, "photo.jpg", bytes = "1234")
         writeFile(source, "different-size.jpg", bytes = "12")
         writeFile(source, "fresh.jpg", bytes = "new")

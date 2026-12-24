@@ -92,7 +92,7 @@ fun SettingsScreen(
 
         SectionCard(
             title = "相册根目录",
-            subtitle = "相册名 ABCD 会映射为 <根目录>/A/B/C/D。修改根目录不会移动已有文件。",
+            subtitle = "相册名直接作为根目录下的一个文件夹：<根目录>/<相册名>。修改根目录不会移动已有文件。",
         ) {
             OutlinedTextField(
                 value = rootInput,

@@ -18,7 +18,8 @@ object FileMover {
             return MoveOutcome(0, 0, 0, listOf(validated.reason))
         }
         val valid = validated as AlbumNameResult.Valid
-        val targetDir = AlbumNames.dirFor(root, valid.segments)
+        val targetDir = AlbumNames.dirFor(root, valid.name)
+            ?: return MoveOutcome(0, 0, 0, listOf("无效相册名"))
         if (!targetDir.isDirectory && !targetDir.mkdirs()) {
             return MoveOutcome(0, 0, 0, listOf("无法创建相册目录：${targetDir.absolutePath}"))
         }
