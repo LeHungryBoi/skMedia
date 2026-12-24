@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -98,6 +99,20 @@ data class ViewerRequest(val items: List<MediaItem>, val startIndex: Int)
 
 private const val THUMB_FONT_SIZE_SP = 14f
 private const val THUMB_LINE_HEIGHT_SP = 15f
+
+/**
+ * True when a touch at ([localX], [localY]) inside a thumbnail cell falls in the bottom-left
+ * preview corner of the square image ([thumbSize] wide/tall, [hitSize] corner square).
+ */
+internal fun isPreviewCornerTap(
+    localX: Float,
+    localY: Float,
+    thumbSize: Float,
+    hitSize: Float,
+): Boolean {
+    if (localX < 0f || localX > hitSize) return false
+    return localY >= thumbSize - hitSize && localY <= thumbSize
+}
 
 @Composable
 fun GalleryScreen(
@@ -528,7 +543,7 @@ private fun AlbumAssignment(
                         "已选 $selectedCount 项 · 点相册加入待移动（已有 $pendingCount 项）"
                     selectedCount > 0 -> "已选 $selectedCount 项 · 点相册加入待移动"
                     pendingCount > 0 -> "待确认 $pendingCount 项 · 点 ✓ 确认移动"
-                    else -> "点图片选择 · 长按预览 · 拖动多选"
+                    else -> "点图片选择 · 点左下角预览 · 拖动多选"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontSize = 13.sp,
@@ -886,6 +901,19 @@ private fun MediaPageGrid(
                     return if (index < pageItems.size) index else null
                 }
 
+                val cornerHitPx = minOf(32.dp.toPx(), cellWPx)
+                fun previewCornerAt(position: Offset): Int? {
+                    if (position.x < 0f || position.y < 0f) return null
+                    val col = (position.x / (cellWPx + hGapPx)).toInt()
+                    val row = (position.y / (cellHPx + vGapPx)).toInt()
+                    if (col !in 0 until columns || row !in 0 until rows) return null
+                    val localX = position.x - col * (cellWPx + hGapPx)
+                    val localY = position.y - row * (cellHPx + vGapPx)
+                    val index = row * columns + col
+                    if (index >= pageItems.size) return null
+                    return if (isPreviewCornerTap(localX, localY, cellWPx, cornerHitPx)) index else null
+                }
+
                 val touchSlop = viewConfiguration.touchSlop
                 val longPressTimeout = viewConfiguration.longPressTimeoutMillis
 
@@ -908,8 +936,10 @@ private fun MediaPageGrid(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val startIndex = indexAt(down.position)
+                    val cornerIndex = previewCornerAt(down.position)
+                    val startIndex = cornerIndex ?: indexAt(down.position)
                     if (startIndex == null) return@awaitEachGesture
+                    val openOnRelease = cornerIndex != null
                     var released = false
                     var moved = false
                     var movePosition: Offset? = null
@@ -943,8 +973,12 @@ private fun MediaPageGrid(
                         return@awaitEachGesture
                     }
                     if (released && !moved) {
-                        // Tap: select immediately.
-                        currentTap.value(startIndex)
+                        // Tap: bottom-left corner opens the preview, anywhere else selects.
+                        if (openOnRelease) {
+                            currentOpen.value(startIndex)
+                        } else {
+                            currentTap.value(startIndex)
+                        }
                         return@awaitEachGesture
                     }
                     if (!moved) return@awaitEachGesture
@@ -1069,22 +1103,29 @@ private fun MediaThumbnail(
                         .padding(horizontal = 4.dp),
                 )
             }
-            if (item.kind == MediaKind.VIDEO) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp)
-                        .size(28.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "视频",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .background(
+                        color = Color.Black.copy(
+                            alpha = if (item.kind == MediaKind.VIDEO) 0.55f else 0.38f,
+                        ),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (item.kind == MediaKind.VIDEO) {
+                        Icons.Default.PlayArrow
+                    } else {
+                        Icons.Default.ZoomIn
+                    },
+                    contentDescription = if (item.kind == MediaKind.VIDEO) "视频" else "预览",
+                    tint = Color.White.copy(alpha = if (item.kind == MediaKind.VIDEO) 1f else 0.85f),
+                    modifier = Modifier.size(18.dp),
+                )
             }
             if (selectionMode) {
                 Box(
