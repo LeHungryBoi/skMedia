@@ -40,7 +40,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | --- | --- |
 | `SkMediaViewModel.kt` | Single `StateFlow<SkMediaUiState>`; permission check on resume, initial settings load, serialized refresh (`Mutex`), navigation state (`Screen`), selection, move/add/remove/update actions, blur toggle, snackbar messages. `displayedItems()` derives gallery filter or album contents. |
 | `SkMediaRoot.kt` | Scaffold: top bars only on Albums/Settings (gallery and album detail are bar-free), bottom navigation, hosts custom move/viewer dialogs, back handling. |
-| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space, long-press/drag multi-select, page bar (prev/next/numbers/refresh), bottom album-assignment chips (no horizontal swipe), gallery/album empty states, single-item viewer (`VideoView` for video), optional debug blur. |
+| `GalleryScreen.kt` | Non-scrolling paginated grid sized to available space; top-left refresh + source filters + 选择/退出选择 toggle; tap previews (single item with pinch zoom) or selects in select mode, drag selects and enters select mode; page bar (prev/next/numbers/confirm); bottom target-album chips (no swipe) with selected-thumbnail target overlay; debug blur. |
 | `AlbumsScreen.kt` | Album cards with cover/count/relative path. |
 | `SettingsScreen.kt` | Permission status, album root editor, source list add/remove with validation. |
 | `MoveToAlbumDialog.kt` | Live album-name validation + path preview, existing album picker. |
@@ -51,7 +51,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 
 1. `MainActivity` creates `SkMediaViewModel` and calls `onResume()` (also on every `onResume`).
 2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
-3. UI renders `displayedItems()` in a fixed grid page; selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Long-press or drag adds paths to selection; tapping a bottom preset album moves the selection.
+3. UI renders `displayedItems()` in a fixed grid page; `selectionMode` is an explicit state (toggled by the top-right button, drag, or back), selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Tapping a target album marks it locally; selected thumbnails darken and show the target name; the confirm button moves the selection.
 4. Move flow: preset album chip → `FileMover.moveToAlbum` on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts.
 5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media. Simulated media mode is persisted and replaces active source scanning with the generated simulated directory; reset regenerates it on IO.
 

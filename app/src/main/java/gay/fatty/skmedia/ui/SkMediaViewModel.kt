@@ -44,6 +44,7 @@ data class SkMediaUiState(
     val albumItems: List<MediaItem> = emptyList(),
     val selectedSource: String? = null,
     val selectedPaths: Set<String> = emptySet(),
+    val selectionMode: Boolean = false,
     val screen: Screen = Screen.Gallery,
     val message: String? = null,
     val blurMedia: Boolean = false,
@@ -154,6 +155,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             state.copy(
                 screen = screen,
                 selectedPaths = emptySet(),
+                selectionMode = false,
                 albumItems = if (screen is Screen.AlbumDetail) {
                     if (keepAlbumItems) state.albumItems else emptyList()
                 } else {
@@ -166,7 +168,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
 
     fun goBack() {
         val state = _uiState.value
-        if (state.selectedPaths.isNotEmpty()) {
+        if (state.selectionMode) {
             clearSelection()
             return
         }
@@ -180,7 +182,10 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
     fun toggleSelection(path: String) {
         _uiState.update { state ->
             val selected = state.selectedPaths
-            state.copy(selectedPaths = if (path in selected) selected - path else selected + path)
+            state.copy(
+                selectionMode = true,
+                selectedPaths = if (path in selected) selected - path else selected + path,
+            )
         }
     }
 
@@ -192,7 +197,20 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             if (additions.isEmpty()) {
                 state
             } else {
-                state.copy(selectedPaths = state.selectedPaths + additions)
+                state.copy(
+                    selectionMode = true,
+                    selectedPaths = state.selectedPaths + additions,
+                )
+            }
+        }
+    }
+
+    fun toggleSelectionMode() {
+        _uiState.update { state ->
+            if (state.selectionMode) {
+                state.copy(selectionMode = false, selectedPaths = emptySet())
+            } else {
+                state.copy(selectionMode = true, selectedPaths = emptySet())
             }
         }
     }
@@ -215,6 +233,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                         simulatedMediaPath = simulatedMediaDir.absolutePath,
                         selectedSource = null,
                         selectedPaths = emptySet(),
+                        selectionMode = false,
                     )
                 }
                 refreshNow()
@@ -226,6 +245,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                         simulatedMediaEnabled = false,
                         selectedSource = null,
                         selectedPaths = emptySet(),
+                        selectionMode = false,
                     )
                 }
                 refreshNow()
@@ -244,6 +264,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     simulatedMediaPath = simulatedMediaDir.absolutePath,
                     selectedSource = null,
                     selectedPaths = emptySet(),
+                    selectionMode = false,
                 )
             }
             refreshNow()
@@ -252,18 +273,23 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearSelection() {
-        _uiState.update { it.copy(selectedPaths = emptySet()) }
+        _uiState.update { it.copy(selectedPaths = emptySet(), selectionMode = false) }
     }
 
     fun setSelectedSource(source: String?) {
-        _uiState.update { it.copy(selectedSource = source, selectedPaths = emptySet()) }
+        _uiState.update {
+            it.copy(selectedSource = source, selectedPaths = emptySet(), selectionMode = false)
+        }
     }
 
     fun toggleSelectAll() {
         _uiState.update { state ->
             val paths = state.displayedItems().map { it.path }.toSet()
             val allSelected = paths.isNotEmpty() && state.selectedPaths.containsAll(paths)
-            state.copy(selectedPaths = if (allSelected) emptySet() else paths)
+            state.copy(
+                selectionMode = true,
+                selectedPaths = if (allSelected) emptySet() else paths,
+            )
         }
     }
 
@@ -286,6 +312,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                 state.copy(
                     moving = false,
                     selectedPaths = if (keepSelection) state.selectedPaths else emptySet(),
+                    selectionMode = if (keepSelection) state.selectionMode else false,
                     message = outcomeMessage(outcome, valid.name),
                 )
             }
@@ -321,6 +348,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     sources = newSources,
                     selectedSource = state.selectedSource?.takeIf { it in newSources },
                     selectedPaths = emptySet(),
+                    selectionMode = false,
                 )
             }
             refreshNow()
@@ -350,6 +378,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     albumRoot = canonical,
                     albumItems = emptyList(),
                     selectedPaths = emptySet(),
+                    selectionMode = false,
                     screen = if (state.screen is Screen.AlbumDetail) Screen.Albums else state.screen,
                 )
             }

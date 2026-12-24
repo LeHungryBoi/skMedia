@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,7 +47,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,17 +58,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -83,7 +90,7 @@ import kotlin.math.ceil
 data class ViewerRequest(val items: List<MediaItem>, val startIndex: Int)
 
 private const val THUMB_FONT_SIZE_SP = 14f
-private const val THUMB_LINE_HEIGHT_SP = 17f
+private const val THUMB_LINE_HEIGHT_SP = 16f
 
 @Composable
 fun GalleryScreen(
@@ -94,7 +101,7 @@ fun GalleryScreen(
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
     onToggleSelectAll: () -> Unit,
-    onClearSelection: () -> Unit,
+    onToggleSelectionMode: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
@@ -103,17 +110,22 @@ fun GalleryScreen(
     MediaPagerContent(
         items = items,
         selectedPaths = state.selectedPaths,
-        loading = state.loading,
+        selectionMode = state.selectionMode,
         moving = state.moving,
         blurMedia = state.blurMedia,
         resetKey = state.selectedSource,
         header = {
             if (activeSources.isNotEmpty()) {
-                SourceChips(
+                SourceFilterBar(
                     sources = activeSources,
                     media = state.media,
                     selectedSource = state.selectedSource,
+                    loading = state.loading,
                     onSelect = onSelectSource,
+                    onRefresh = onRefresh,
+                    selectionMode = state.selectionMode,
+                    onToggleSelectionMode = onToggleSelectionMode,
+                    selectionModeEnabled = items.isNotEmpty(),
                 )
             }
         },
@@ -137,11 +149,9 @@ fun GalleryScreen(
                 )
             }
         },
-        onRefresh = onRefresh,
         onSelectPaths = onSelectPaths,
         onToggleSelect = onToggleSelect,
         onToggleSelectAll = onToggleSelectAll,
-        onClearSelection = onClearSelection,
         onOpen = onOpen,
         onAssignAlbum = onAssignAlbum,
         onCustomAlbum = onCustomAlbum,
@@ -157,7 +167,7 @@ fun AlbumDetailScreen(
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
     onToggleSelectAll: () -> Unit,
-    onClearSelection: () -> Unit,
+    onToggleSelectionMode: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
@@ -166,7 +176,7 @@ fun AlbumDetailScreen(
     MediaPagerContent(
         items = items,
         selectedPaths = state.selectedPaths,
-        loading = state.loading,
+        selectionMode = state.selectionMode,
         moving = state.moving,
         blurMedia = state.blurMedia,
         resetKey = albumName,
@@ -174,7 +184,7 @@ fun AlbumDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(48.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -190,8 +200,24 @@ fun AlbumDetailScreen(
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 2.dp),
+                    modifier = Modifier.weight(1f).padding(start = 2.dp, end = 4.dp),
                 )
+                ModeToggleButton(
+                    selectionMode = state.selectionMode,
+                    enabled = items.isNotEmpty(),
+                    onClick = onToggleSelectionMode,
+                )
+                CompactIconButton(onClick = onRefresh, enabled = !state.loading) {
+                    if (state.loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "刷新",
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
             }
         },
         emptyContent = {
@@ -210,11 +236,9 @@ fun AlbumDetailScreen(
                 )
             }
         },
-        onRefresh = onRefresh,
         onSelectPaths = onSelectPaths,
         onToggleSelect = onToggleSelect,
         onToggleSelectAll = onToggleSelectAll,
-        onClearSelection = onClearSelection,
         onOpen = onOpen,
         onAssignAlbum = onAssignAlbum,
         onCustomAlbum = onCustomAlbum,
@@ -225,25 +249,26 @@ fun AlbumDetailScreen(
 private fun MediaPagerContent(
     items: List<MediaItem>,
     selectedPaths: Set<String>,
-    loading: Boolean,
+    selectionMode: Boolean,
     moving: Boolean,
     blurMedia: Boolean,
     resetKey: Any?,
     header: (@Composable () -> Unit)? = null,
     emptyContent: @Composable () -> Unit,
-    onRefresh: () -> Unit,
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
     onToggleSelectAll: () -> Unit,
-    onClearSelection: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
 ) {
-    val selectionMode = selectedPaths.isNotEmpty()
     val allSelected = items.isNotEmpty() && selectedPaths.containsAll(items.map { it.path })
     var page by rememberSaveable { mutableIntStateOf(0) }
+    var targetAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(resetKey) { page = 0 }
+    LaunchedEffect(selectionMode) {
+        if (!selectionMode) targetAlbum = null
+    }
 
     Column(Modifier.fillMaxSize()) {
         header?.invoke()
@@ -254,9 +279,9 @@ private fun MediaPagerContent(
                 val density = LocalDensity.current
                 val pageBarHeight = 56.dp
                 val hPad = 6.dp
-                val vPad = 4.dp
+                val vPad = 2.dp
                 val hSpacing = 6.dp
-                val vSpacing = 6.dp
+                val vSpacing = 3.dp
                 val minCellWidth = 80.dp
                 val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
                 val labelHeight = labelLineHeight * 3f
@@ -306,6 +331,7 @@ private fun MediaPagerContent(
                             vPad = vPad,
                             selectedPaths = selectedPaths,
                             selectionMode = selectionMode,
+                            targetAlbum = targetAlbum,
                             blurMedia = blurMedia,
                             onSelectPaths = onSelectPaths,
                             onToggleSelect = onToggleSelect,
@@ -318,8 +344,11 @@ private fun MediaPagerContent(
                             .height(pageBarHeight),
                         page = currentPage,
                         pageCount = pageCount,
-                        loading = loading,
-                        onRefresh = onRefresh,
+                        confirmEnabled = !moving &&
+                            targetAlbum != null &&
+                            selectedPaths.isNotEmpty(),
+                        targetAlbum = targetAlbum,
+                        onConfirm = { targetAlbum?.let(onAssignAlbum) },
                         onPage = { page = it },
                     )
                 }
@@ -330,9 +359,11 @@ private fun MediaPagerContent(
             selectionMode = selectionMode,
             allSelected = allSelected,
             enabled = !moving,
+            targetAlbum = targetAlbum,
             onToggleSelectAll = onToggleSelectAll,
-            onClearSelection = onClearSelection,
-            onAssignAlbum = onAssignAlbum,
+            onSelectTarget = { album ->
+                targetAlbum = if (targetAlbum == album) null else album
+            },
             onCustomAlbum = onCustomAlbum,
         )
     }
@@ -340,32 +371,95 @@ private fun MediaPagerContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SourceChips(
+private fun SourceFilterBar(
     sources: List<String>,
     media: List<MediaItem>,
     selectedSource: String?,
+    loading: Boolean,
     onSelect: (String?) -> Unit,
+    onRefresh: () -> Unit,
+    selectionMode: Boolean,
+    onToggleSelectionMode: () -> Unit,
+    selectionModeEnabled: Boolean,
 ) {
-    FlowRow(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SourceChip(
-            label = "全部",
-            selected = selectedSource == null,
-            onClick = { onSelect(null) },
-        )
-        sources.forEach { source ->
-            val count = media.count { it.sourceRoot == source }
-            SourceChip(
-                label = "${shortSourceLabel(source)} $count",
-                selected = selectedSource == source,
-                onClick = { onSelect(source) },
-            )
+        CompactIconButton(onClick = onRefresh, enabled = !loading) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "刷新",
+                    modifier = Modifier.size(26.dp),
+                )
+            }
         }
+        FlowRow(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            SourceChip(
+                label = "全部",
+                selected = selectedSource == null,
+                onClick = { onSelect(null) },
+            )
+            sources.forEach { source ->
+                val count = media.count { it.sourceRoot == source }
+                SourceChip(
+                    label = "${shortSourceLabel(source)} $count",
+                    selected = selectedSource == source,
+                    onClick = { onSelect(source) },
+                )
+            }
+        }
+        ModeToggleButton(
+            selectionMode = selectionMode,
+            enabled = selectionModeEnabled,
+            onClick = onToggleSelectionMode,
+        )
+    }
+}
+
+@Composable
+private fun ModeToggleButton(
+    selectionMode: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val container = if (selectionMode) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    }
+    val contentColor = if (selectionMode) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (enabled) container else container.copy(alpha = 0.4f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = if (selectionMode) "退出选择" else "选择",
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 14.sp,
+                lineHeight = 17.sp,
+            ),
+            color = if (enabled) contentColor else contentColor.copy(alpha = 0.5f),
+            maxLines = 1,
+        )
     }
 }
 
@@ -420,9 +514,9 @@ private fun AlbumAssignment(
     selectionMode: Boolean,
     allSelected: Boolean,
     enabled: Boolean,
+    targetAlbum: String?,
     onToggleSelectAll: () -> Unit,
-    onClearSelection: () -> Unit,
-    onAssignAlbum: (String) -> Unit,
+    onSelectTarget: (String) -> Unit,
     onCustomAlbum: () -> Unit,
 ) {
     HorizontalDivider()
@@ -437,9 +531,9 @@ private fun AlbumAssignment(
         ) {
             Text(
                 text = if (selectionMode) {
-                    "已选 $selectedCount 项 · 点相册移动"
+                    "已选 $selectedCount 项 · 选目标后点 ✓ 确认"
                 } else {
-                    "长按或拖动选择 · 点相册移动"
+                    "点图片预览 · 拖动或点「选择」多选"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontSize = 13.sp,
@@ -456,15 +550,14 @@ private fun AlbumAssignment(
                     onClick = onToggleSelectAll,
                 )
                 CompactTextAction(text = "自定义", onClick = onCustomAlbum)
-                CompactTextAction(text = "取消", onClick = onClearSelection)
             }
         }
         AlbumPresets.groups.forEach { group ->
             Text(
                 text = group.title,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.primary,
@@ -479,7 +572,8 @@ private fun AlbumAssignment(
                     AlbumChip(
                         name = album,
                         enabled = enabled && selectionMode,
-                        onClick = { onAssignAlbum(album) },
+                        selected = targetAlbum == album,
+                        onClick = { onSelectTarget(album) },
                     )
                 }
             }
@@ -488,32 +582,33 @@ private fun AlbumAssignment(
 }
 
 private fun compactChipTextStyle() = androidx.compose.ui.text.TextStyle(
-    fontSize = 13.sp,
-    lineHeight = 16.sp,
+    fontSize = 14.sp,
+    lineHeight = 17.sp,
 )
 
 @Composable
 private fun AlbumChip(
     name: String,
     enabled: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val container = if (enabled) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val container = when {
+        selected -> MaterialTheme.colorScheme.primary
+        enabled -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     }
-    val contentColor = if (enabled) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val contentColor = when {
+        selected -> MaterialTheme.colorScheme.onPrimary
+        enabled -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(5.dp))
             .background(container)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 7.dp, vertical = 4.dp),
     ) {
         Text(
             text = name,
@@ -559,8 +654,9 @@ internal fun pageTokens(current: Int, total: Int): List<Int?> {
 private fun PageBar(
     page: Int,
     pageCount: Int,
-    loading: Boolean,
-    onRefresh: () -> Unit,
+    confirmEnabled: Boolean,
+    targetAlbum: String?,
+    onConfirm: () -> Unit,
     onPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -609,17 +705,44 @@ private fun PageBar(
                 modifier = Modifier.size(28.dp),
             )
         }
-        CompactIconButton(onClick = onRefresh, enabled = !loading) {
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "刷新",
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-        }
+        ConfirmButton(
+            enabled = confirmEnabled,
+            targetAlbum = targetAlbum,
+            onClick = onConfirm,
+        )
+    }
+}
+
+@Composable
+private fun ConfirmButton(
+    enabled: Boolean,
+    targetAlbum: String?,
+    onClick: () -> Unit,
+) {
+    val background = if (enabled) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        Color.Transparent
+    }
+    val tint = if (enabled) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    }
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = targetAlbum?.let { "确认移动到 $it" } ?: "确认",
+            tint = tint,
+            modifier = Modifier.size(28.dp),
+        )
     }
 }
 
@@ -687,6 +810,7 @@ private fun MediaPageGrid(
     vPad: Dp,
     selectedPaths: Set<String>,
     selectionMode: Boolean,
+    targetAlbum: String?,
     blurMedia: Boolean,
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
@@ -732,66 +856,66 @@ private fun MediaPageGrid(
                     return if (index < pageItems.size) index else null
                 }
 
-                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                 val touchSlop = viewConfiguration.touchSlop
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startIndex = indexAt(down.position)
-                    var released = false
-                    var moved = false
-                    val finishedEarly = withTimeoutOrNull(longPressTimeout) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                released = true
-                                break
-                            }
-                            if ((change.position - down.position).getDistance() > touchSlop) {
-                                moved = true
-                                break
-                            }
-                        }
-                        true
-                    }
-                    if (finishedEarly != null) {
-                        if (released && !moved && startIndex != null) {
-                            currentTap.value(startIndex)
-                        }
-                        return@awaitEachGesture
-                    }
-                    if (startIndex == null) return@awaitEachGesture
-
-                    down.consume()
-                    val touched = HashSet<Int>()
-                    touched.add(startIndex)
-                    currentSelect.value(listOf(pageItems[startIndex].path))
+                    var dragStarted = false
                     var lastPosition = down.position
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        change.consume()
-                        val newPosition = change.position
-                        val distance = (newPosition - lastPosition).getDistance()
+                    val touched = HashSet<Int>()
+
+                    fun collect(from: Offset, to: Offset): List<Int> {
+                        val distance = (to - from).getDistance()
                         val stepSize = minOf(cellWPx, cellHPx) * 0.35f
                         val steps = maxOf(1, ceil(distance / stepSize).toInt())
-                        val newlySelected = ArrayList<String>()
+                        val result = ArrayList<Int>()
                         for (step in 1..steps) {
                             val fraction = step.toFloat() / steps.toFloat()
                             val sample = Offset(
-                                lastPosition.x + (newPosition.x - lastPosition.x) * fraction,
-                                lastPosition.y + (newPosition.y - lastPosition.y) * fraction,
+                                from.x + (to.x - from.x) * fraction,
+                                from.y + (to.y - from.y) * fraction,
                             )
                             val index = indexAt(sample) ?: continue
-                            if (touched.add(index)) {
-                                newlySelected.add(pageItems[index].path)
-                            }
+                            if (touched.add(index)) result.add(index)
                         }
-                        lastPosition = newPosition
-                        if (newlySelected.isNotEmpty()) {
-                            currentSelect.value(newlySelected)
+                        return result
+                    }
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (!dragStarted && startIndex != null) {
+                                currentTap.value(startIndex)
+                            }
+                            break
+                        }
+                        val position = change.position
+                        if (!dragStarted) {
+                            if ((position - down.position).getDistance() > touchSlop) {
+                                if (startIndex == null) continue
+                                dragStarted = true
+                                change.consume()
+                                touched.add(startIndex)
+                                val newlySelected = ArrayList<String>()
+                                newlySelected.add(pageItems[startIndex].path)
+                                val crossed = collect(down.position, position)
+                                for (index in crossed) {
+                                    if (index != startIndex) {
+                                        newlySelected.add(pageItems[index].path)
+                                    }
+                                }
+                                currentSelect.value(newlySelected)
+                                lastPosition = position
+                            }
+                        } else {
+                            change.consume()
+                            val crossed = collect(lastPosition, position)
+                            lastPosition = position
+                            if (crossed.isNotEmpty()) {
+                                currentSelect.value(crossed.map { pageItems[it].path })
+                            }
                         }
                     }
                 }
@@ -814,6 +938,7 @@ private fun MediaPageGrid(
                                 item = item,
                                 selected = item.path in selectedPaths,
                                 selectionMode = selectionMode,
+                                targetAlbum = targetAlbum,
                                 blurMedia = blurMedia,
                                 modifier = Modifier
                                     .width(cellWidth)
@@ -838,6 +963,7 @@ private fun MediaThumbnail(
     item: MediaItem,
     selected: Boolean,
     selectionMode: Boolean,
+    targetAlbum: String?,
     blurMedia: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -863,6 +989,28 @@ private fun MediaThumbnail(
                     Modifier
                         .matchParentSize()
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                )
+            }
+            if (selected && targetAlbum != null) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                )
+                Text(
+                    text = targetAlbum,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 4.dp),
                 )
             }
             if (item.kind == MediaKind.VIDEO) {
@@ -965,6 +1113,55 @@ fun BlurredMediaImage(
 }
 
 @Composable
+private fun ZoomableImage(
+    path: String,
+    contentDescription: String?,
+    blur: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var scale by remember(path) { mutableFloatStateOf(1f) }
+    var offset by remember(path) { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { containerSize = it }
+            .pointerInput(path) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                    if (newScale <= 1f) {
+                        scale = 1f
+                        offset = Offset.Zero
+                    } else {
+                        val maxX = containerSize.width * (newScale - 1f) / 2f
+                        val maxY = containerSize.height * (newScale - 1f) / 2f
+                        offset = Offset(
+                            (offset.x + pan.x).coerceIn(-maxX, maxX),
+                            (offset.y + pan.y).coerceIn(-maxY, maxY),
+                        )
+                        scale = newScale
+                    }
+                }
+            },
+    ) {
+        BlurredMediaImage(
+            path = path,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            blur = blur,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        )
+    }
+}
+
+@Composable
 fun EmptyState(
     icon: ImageVector,
     title: String,
@@ -1045,10 +1242,9 @@ fun MediaViewerDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     when (item.kind) {
-                        MediaKind.IMAGE -> BlurredMediaImage(
+                        MediaKind.IMAGE -> ZoomableImage(
                             path = item.path,
                             contentDescription = item.name,
-                            contentScale = ContentScale.Fit,
                             blur = blurMedia,
                             modifier = Modifier.fillMaxSize(),
                         )

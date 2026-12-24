@@ -44,7 +44,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
     var viewerRequest by remember { mutableStateOf<ViewerRequest?>(null) }
     var showCustomAlbumDialog by remember { mutableStateOf(false) }
 
-    val selectionMode = state.selectedPaths.isNotEmpty()
+    val selectionMode = state.selectionMode
     val displayed = state.displayedItems()
 
     LaunchedEffect(state.message) {
@@ -90,7 +90,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onSelectPaths = viewModel::addSelection,
                     onToggleSelect = viewModel::toggleSelection,
                     onToggleSelectAll = viewModel::toggleSelectAll,
-                    onClearSelection = viewModel::clearSelection,
+                    onToggleSelectionMode = viewModel::toggleSelectionMode,
                     onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
                     onAssignAlbum = viewModel::moveSelectionToAlbum,
                     onCustomAlbum = { showCustomAlbumDialog = true },
@@ -103,7 +103,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onSelectPaths = viewModel::addSelection,
                     onToggleSelect = viewModel::toggleSelection,
                     onToggleSelectAll = viewModel::toggleSelectAll,
-                    onClearSelection = viewModel::clearSelection,
+                    onToggleSelectionMode = viewModel::toggleSelectionMode,
                     onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
                     onAssignAlbum = viewModel::moveSelectionToAlbum,
                     onCustomAlbum = { showCustomAlbumDialog = true },
