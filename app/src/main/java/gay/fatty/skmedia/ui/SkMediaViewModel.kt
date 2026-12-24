@@ -69,6 +69,30 @@ fun SkMediaUiState.displayedItems(): List<MediaItem> {
     }
 }
 
+internal data class PendingAssignmentUpdate(
+    val pending: Map<String, String>,
+    val removed: Int,
+    val added: Int,
+)
+
+/**
+ * Toggles the selected files against [albumName]: files already staged for that album are
+ * removed from pending assignments, everything else in [selected] is staged for it.
+ */
+internal fun togglePendingAssignments(
+    pending: Map<String, String>,
+    selected: Set<String>,
+    albumName: String,
+): PendingAssignmentUpdate {
+    val removedPaths = selected.filter { pending[it] == albumName }
+    val addedPaths = selected - removedPaths.toSet()
+    return PendingAssignmentUpdate(
+        pending = pending - removedPaths + addedPaths.associateWith { albumName },
+        removed = removedPaths.size,
+        added = addedPaths.size,
+    )
+}
+
 class SkMediaViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val repository = MediaRepository(application)
@@ -290,7 +314,8 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Stages the currently selected files for [rawAlbumName] and clears the selection so the user
-     * can keep assigning other files to other albums before confirming the whole batch.
+     * can keep assigning other files to other albums before confirming the whole batch. Files
+     * already staged for the same album are removed instead (toggle off).
      */
     fun assignSelectionToAlbum(rawAlbumName: String) {
         val current = _uiState.value
@@ -301,15 +326,25 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val valid = validated as AlbumNameResult.Valid
-        val selected = current.selectedPaths
+        val update = togglePendingAssignments(
+            pending = current.pendingAssignments,
+            selected = current.selectedPaths,
+            albumName = valid.name,
+        )
         _uiState.update { state ->
             state.copy(
-                pendingAssignments = state.pendingAssignments + selected.associateWith { valid.name },
+                pendingAssignments = update.pending,
                 selectedPaths = emptySet(),
                 selectionMode = false,
             )
         }
-        postMessage("已加入待移动：${selected.size} 项 → ${valid.name}")
+        postMessage(
+            when {
+                update.added == 0 -> "已取消待移动：${update.removed} 项（${valid.name}）"
+                update.removed == 0 -> "已加入待移动：${update.added} 项 → ${valid.name}"
+                else -> "已取消 ${update.removed} 项、加入待移动 ${update.added} 项 → ${valid.name}"
+            },
+        )
     }
 
     fun confirmPendingAssignments() {

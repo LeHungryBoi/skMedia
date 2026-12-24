@@ -363,6 +363,7 @@ private fun MediaPagerContent(
         }
         AlbumAssignment(
             selectedCount = selectedPaths.size,
+            selectedPendingCount = selectedPaths.count { it in pendingAssignments },
             pendingCount = pendingAssignments.size,
             pendingAlbums = pendingAlbums,
             selectionMode = selectionMode,
@@ -499,6 +500,7 @@ private fun shortSourceLabel(path: String): String {
 @Composable
 private fun AlbumAssignment(
     selectedCount: Int,
+    selectedPendingCount: Int,
     pendingCount: Int,
     pendingAlbums: Set<String>,
     selectionMode: Boolean,
@@ -520,6 +522,8 @@ private fun AlbumAssignment(
         ) {
             Text(
                 text = when {
+                    selectedCount > 0 && selectedPendingCount > 0 ->
+                        "已选 $selectedCount 项 · 点相册加入 / 点原相册取消"
                     selectedCount > 0 && pendingCount > 0 ->
                         "已选 $selectedCount 项 · 点相册加入待移动（已有 $pendingCount 项）"
                     selectedCount > 0 -> "已选 $selectedCount 项 · 点相册加入待移动"
