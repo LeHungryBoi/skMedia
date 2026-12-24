@@ -174,6 +174,21 @@ class FileMoverTest {
     }
 
     @Test
+    fun `reports source and destination for each moved file`() {
+        val root = File(tempFolder.root, "skMedia")
+        val source = File(tempFolder.root, "Download/X")
+        val file = writeFile(source, "a.jpg")
+        val originalPath = file.absolutePath
+
+        val outcome = FileMover.moveToAlbum(listOf(file), root, "身材")
+
+        assertEquals(
+            listOf(MovedMediaFile(originalPath, File(root, "身材/a.jpg").absolutePath)),
+            outcome.movedMedia,
+        )
+    }
+
+    @Test
     fun `uniqueFile handles missing and multiple extensions`() {
         val dir = tempFolder.newFolder("unique")
         writeFile(dir, "a.jpg")

@@ -21,7 +21,8 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | `AlbumPresets.kt` | Bottom album-assignment presets as one flat target list. Keeps verbatim `rawGooglePhoto` / `rawTelegram` reference lists; `albums` is the deduplicated union excluding `tt` / `k1`, with no categories. |
 | `SimulatedMedia.kt` | Debug-only simulated media: generates 60 images under app-specific external files; uses local git-ignored sample asset when present, otherwise placeholder colors. `ensure` only generates when the directory is missing, so moved-away files are not recreated on restart; only explicit reset regenerates all 60. |
 | `MediaScanner.kt` | Recursive source scan (skips hidden and symlinked dirs, dedupes overlapping sources, sorts newest first); album discovery (dirs directly containing media become albums named by concatenated relative segments); single-album scan; `sourceLabel` display helper. |
-| `FileMover.kt` | Moves selected media into a single album folder: creates the folder, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty album dirs inside album root only. |
+| `ConfirmedMediaStore.kt` | Append-only local ledger (`Android/data/.../files/confirmed_media.tsv`) of media files successfully confirmed into albums: timestamp, album name, source path, destination path. Passive data collection only; provides `count()` and `countsByAlbum()`; writes are serialized and failures never block moves. |
+| `FileMover.kt` | Moves selected media into a single album folder: creates the folder, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty album dirs inside album root only. Reports source→destination pairs for moved media. |
 | `SettingsStore.kt` | DataStore for `sources` (newline-separated list), `album_root`, and `blur_media`; defaults computed from external storage root. |
 | `MediaRepository.kt` | Coroutine/IO wrapper around scanner and mover; notifies `MediaScannerConnection` about moved media. |
 
@@ -53,7 +54,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 1. `MainActivity` creates `SkMediaViewModel` and calls `onResume()` (also on every `onResume`).
 2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
 3. UI renders `displayedItems()` in a fixed grid page; tapping selects immediately and enters `selectionMode`, tapping a thumbnail's bottom-left 32dp preview corner (or holding) opens the single-item preview, dragging selects along the stroke, back or the × exit-selection button exits selection mode and clears the set; selection is pruned on refresh and cleared on navigation/filter changes. Tapping an album chip (or confirming a custom album) toggles the current selection into `pendingAssignments` and clears the selection: files already staged for that same album are unstaged, others are staged for it; later selections can be staged to different albums; staged thumbnails stay darkened with their pending album name. The confirm button is enabled once any pending assignment exists. The album hint row has a fixed height so selection controls never resize the grid page.
-4. Confirm move flow: group `pendingAssignments` by album → `FileMover.moveToAlbum` per album on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts; failed files stay staged.
+4. Confirm move flow: group `pendingAssignments` by album → `FileMover.moveToAlbum` per album on `Dispatchers.IO` → append one `ConfirmedMediaRecord` per moved media file to `ConfirmedMediaStore` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts; failed files stay staged. The collected ledger is not used for behavior/UI yet.
 5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media. Simulated media mode is persisted and replaces active source scanning with the generated simulated directory; reset regenerates it on IO.
 
 ## Key decisions
@@ -79,7 +80,8 @@ JVM unit tests in `app/src/test/java/gay/fatty/skmedia/data/`:
 - `PaginationTest`: page-number token window keeps current page and bounds.
 - `MediaTypesTest`: classification, stems/extensions, sidecar matching.
 - `MediaScannerTest`: recursive scan, hidden exclusions, dedupe, single-folder album discovery, labels, album-root overlap and filed-in-album exclusion.
-- `FileMoverTest`: single-folder moves, conflicts, sidecars, skips, pruning rules, missing files, invalid names.
+- `FileMoverTest`: single-folder moves, conflicts, sidecars, skips, pruning rules, missing files, invalid names, moved source→destination reporting.
+- `ConfirmedMediaStoreTest`: appending records, escaping tabs/newlines/backslashes, cumulative load/count/per-album counts, malformed line tolerance.
 
 ## Known limitations
 

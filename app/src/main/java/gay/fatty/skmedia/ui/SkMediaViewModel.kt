@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import gay.fatty.skmedia.data.Album
 import gay.fatty.skmedia.data.AlbumNameResult
 import gay.fatty.skmedia.data.AlbumNames
+import gay.fatty.skmedia.data.ConfirmedMediaRecord
+import gay.fatty.skmedia.data.ConfirmedMediaStore
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaRepository
 import gay.fatty.skmedia.data.MediaScanner
@@ -97,6 +99,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
     private val appContext = application.applicationContext
     private val repository = MediaRepository(application)
     private val settingsStore = SettingsStore(application)
+    private val confirmedMediaStore = ConfirmedMediaStore(application)
     private val refreshMutex = Mutex()
     private var initializationJob: Job? = null
     private val simulatedMediaDir: File = SimulatedMedia.directory(application)
@@ -359,6 +362,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             var totalSkipped = 0
             val failures = ArrayList<String>()
             val kept = HashMap<String, String>()
+            val confirmed = ArrayList<ConfirmedMediaRecord>()
             for ((albumName, paths) in groups) {
                 val validated = AlbumNames.validate(albumName)
                 if (validated is AlbumNameResult.Invalid) {
@@ -371,6 +375,15 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                 totalMoved += outcome.moved
                 totalSidecars += outcome.sidecarsMoved
                 totalSkipped += outcome.skipped
+                val confirmedAt = System.currentTimeMillis()
+                for (moved in outcome.movedMedia) {
+                    confirmed += ConfirmedMediaRecord(
+                        confirmedAtMillis = confirmedAt,
+                        albumName = valid.name,
+                        sourcePath = moved.sourcePath,
+                        destinationPath = moved.destinationPath,
+                    )
+                }
                 failures += outcome.failures.map { "${valid.name}：$it" }
                 val names = paths.map { File(it).name }.toSet()
                 val failedNames = outcome.failures
@@ -383,6 +396,13 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                     if (groupLevelFailure || (file.name in failedNames && file.exists())) {
                         kept[path] = valid.name
                     }
+                }
+            }
+            if (confirmed.isNotEmpty()) {
+                try {
+                    confirmedMediaStore.append(confirmed)
+                } catch (_: Exception) {
+                    // Collection is passive data; never let it block the move result.
                 }
             }
             _uiState.update { state ->

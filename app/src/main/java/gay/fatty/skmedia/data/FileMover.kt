@@ -3,12 +3,18 @@ package gay.fatty.skmedia.data
 import java.io.File
 import java.io.IOException
 
+data class MovedMediaFile(
+    val sourcePath: String,
+    val destinationPath: String,
+)
+
 data class MoveOutcome(
     val moved: Int,
     val sidecarsMoved: Int,
     val skipped: Int,
     val failures: List<String>,
     val movedMediaPaths: List<String> = emptyList(),
+    val movedMedia: List<MovedMediaFile> = emptyList(),
 )
 
 object FileMover {
@@ -31,6 +37,7 @@ object FileMover {
         var skipped = 0
         val failures = ArrayList<String>()
         val movedMediaPaths = ArrayList<String>()
+        val movedMedia = ArrayList<MovedMediaFile>()
         val touchedSourceDirs = LinkedHashSet<File>()
 
         for (file in files) {
@@ -55,6 +62,7 @@ object FileMover {
             }
             moved++
             movedMediaPaths += destination.absolutePath
+            movedMedia += MovedMediaFile(file.absolutePath, destination.absolutePath)
             if (parentDir != null) touchedSourceDirs += parentDir
 
             val destinationStem = MediaTypes.stemOf(destination.name)
@@ -74,7 +82,7 @@ object FileMover {
             if (moved == 0) pruneEmptyDirs(targetCanonical ?: targetDir, rootCanonical)
         }
 
-        return MoveOutcome(moved, sidecarsMoved, skipped, failures, movedMediaPaths)
+        return MoveOutcome(moved, sidecarsMoved, skipped, failures, movedMediaPaths, movedMedia)
     }
 
     fun uniqueFile(dir: File, fileName: String): File {
