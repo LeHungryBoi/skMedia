@@ -8,3 +8,5 @@ local.properties
 captures/
 .cxx/
 .externalNativeBuild/
+# Local debug sample extracted from a device; never commit real media to this public repo
+app/src/main/assets/debug_simulated/

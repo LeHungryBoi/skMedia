@@ -11,7 +11,9 @@ import gay.fatty.skmedia.data.MediaRepository
 import gay.fatty.skmedia.data.MediaScanner
 import gay.fatty.skmedia.data.MoveOutcome
 import gay.fatty.skmedia.data.SettingsStore
+import gay.fatty.skmedia.data.SimulatedMedia
 import gay.fatty.skmedia.util.StoragePermission
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface Screen {
@@ -44,7 +47,16 @@ data class SkMediaUiState(
     val screen: Screen = Screen.Gallery,
     val message: String? = null,
     val blurMedia: Boolean = false,
+    val simulatedMediaEnabled: Boolean = false,
+    val simulatedMediaPath: String = "",
 )
+
+fun SkMediaUiState.activeSources(): List<String> =
+    if (simulatedMediaEnabled && simulatedMediaPath.isNotEmpty()) {
+        listOf(simulatedMediaPath)
+    } else {
+        sources
+    }
 
 fun SkMediaUiState.displayedItems(): List<MediaItem> {
     return when (screen) {
@@ -57,12 +69,16 @@ fun SkMediaUiState.displayedItems(): List<MediaItem> {
 }
 
 class SkMediaViewModel(application: Application) : AndroidViewModel(application) {
+    private val appContext = application.applicationContext
     private val repository = MediaRepository(application)
     private val settingsStore = SettingsStore(application)
     private val refreshMutex = Mutex()
     private var initializationJob: Job? = null
+    private val simulatedMediaDir: File = SimulatedMedia.directory(application)
 
-    private val _uiState = MutableStateFlow(SkMediaUiState())
+    private val _uiState = MutableStateFlow(
+        SkMediaUiState(simulatedMediaPath = simulatedMediaDir.absolutePath),
+    )
     val uiState: StateFlow<SkMediaUiState> = _uiState.asStateFlow()
 
     init {
@@ -78,11 +94,16 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             if (initializationJob?.isActive == true) return
             initializationJob = viewModelScope.launch {
                 val settings = settingsStore.load()
+                if (settings.simulatedMediaEnabled) {
+                    withContext(Dispatchers.IO) { SimulatedMedia.ensure(appContext) }
+                }
                 _uiState.update {
                     it.copy(
                         sources = settings.sources,
                         albumRoot = settings.albumRoot,
                         blurMedia = settings.blurMedia,
+                        simulatedMediaEnabled = settings.simulatedMediaEnabled,
+                        simulatedMediaPath = simulatedMediaDir.absolutePath,
                     )
                 }
                 refreshNow()
@@ -101,7 +122,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         if (snapshot.moving) return@withLock
         _uiState.update { it.copy(loading = true) }
 
-        val media = repository.scanSources(snapshot.sources)
+        val media = repository.scanSources(snapshot.activeSources())
         val albums = repository.scanAlbums(snapshot.albumRoot)
         val detailAlbum = (snapshot.screen as? Screen.AlbumDetail)?.albumName
         val albumItems =
@@ -112,6 +133,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
             val items = if (currentDetail == detailAlbum) albumItems else state.albumItems
             val displayed = if (state.screen is Screen.AlbumDetail) items else media
             val available = displayed.map { it.path }.toSet()
+            val activeSources = state.activeSources()
             state.copy(
                 media = media,
                 albums = albums,
@@ -119,7 +141,7 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                 loading = false,
                 initialized = true,
                 selectedPaths = state.selectedPaths intersect available,
-                selectedSource = state.selectedSource?.takeIf { it in state.sources },
+                selectedSource = state.selectedSource?.takeIf { it in activeSources },
             )
         }
     }
@@ -179,6 +201,54 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         if (_uiState.value.blurMedia == enabled) return
         _uiState.update { it.copy(blurMedia = enabled) }
         viewModelScope.launch { settingsStore.saveBlurMedia(enabled) }
+    }
+
+    fun setSimulatedMediaEnabled(enabled: Boolean) {
+        if (_uiState.value.simulatedMediaEnabled == enabled) return
+        viewModelScope.launch {
+            if (enabled) {
+                val count = withContext(Dispatchers.IO) { SimulatedMedia.ensure(appContext) }
+                settingsStore.saveSimulatedMediaEnabled(true)
+                _uiState.update { state ->
+                    state.copy(
+                        simulatedMediaEnabled = true,
+                        simulatedMediaPath = simulatedMediaDir.absolutePath,
+                        selectedSource = null,
+                        selectedPaths = emptySet(),
+                    )
+                }
+                refreshNow()
+                postMessage("已启用模拟文件模式（$count 个）")
+            } else {
+                settingsStore.saveSimulatedMediaEnabled(false)
+                _uiState.update { state ->
+                    state.copy(
+                        simulatedMediaEnabled = false,
+                        selectedSource = null,
+                        selectedPaths = emptySet(),
+                    )
+                }
+                refreshNow()
+                postMessage("已关闭模拟文件模式")
+            }
+        }
+    }
+
+    fun resetSimulatedMedia() {
+        viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) { SimulatedMedia.reset(appContext) }
+            settingsStore.saveSimulatedMediaEnabled(true)
+            _uiState.update { state ->
+                state.copy(
+                    simulatedMediaEnabled = true,
+                    simulatedMediaPath = simulatedMediaDir.absolutePath,
+                    selectedSource = null,
+                    selectedPaths = emptySet(),
+                )
+            }
+            refreshNow()
+            postMessage("已重置 $count 个模拟文件")
+        }
     }
 
     fun clearSelection() {

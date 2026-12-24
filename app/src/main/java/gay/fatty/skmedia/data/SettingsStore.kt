@@ -14,6 +14,7 @@ data class AppSettings(
     val sources: List<String>,
     val albumRoot: String,
     val blurMedia: Boolean = false,
+    val simulatedMediaEnabled: Boolean = false,
 ) {
     companion object {
         const val ROOT_FOLDER_NAME = "skMedia"
@@ -37,6 +38,7 @@ class SettingsStore(private val context: Context) {
     private val sourcesKey = stringPreferencesKey("sources")
     private val albumRootKey = stringPreferencesKey("album_root")
     private val blurMediaKey = booleanPreferencesKey("blur_media")
+    private val simulatedMediaEnabledKey = booleanPreferencesKey("simulated_media_enabled")
 
     private val defaults = AppSettings.defaults(
         runCatching { Environment.getExternalStorageDirectory().absolutePath }.getOrNull()
@@ -50,7 +52,14 @@ class SettingsStore(private val context: Context) {
         } ?: defaults.sources
         val albumRoot = prefs[albumRootKey]?.takeIf { it.isNotBlank() } ?: defaults.albumRoot
         val blurMedia = prefs[blurMediaKey] ?: defaults.blurMedia
-        return AppSettings(sources = sources, albumRoot = albumRoot, blurMedia = blurMedia)
+        val simulatedMediaEnabled =
+            prefs[simulatedMediaEnabledKey] ?: defaults.simulatedMediaEnabled
+        return AppSettings(
+            sources = sources,
+            albumRoot = albumRoot,
+            blurMedia = blurMedia,
+            simulatedMediaEnabled = simulatedMediaEnabled,
+        )
     }
 
     suspend fun saveSources(sources: List<String>) {
@@ -68,6 +77,12 @@ class SettingsStore(private val context: Context) {
     suspend fun saveBlurMedia(enabled: Boolean) {
         context.settingsDataStore.edit { preferences ->
             preferences[blurMediaKey] = enabled
+        }
+    }
+
+    suspend fun saveSimulatedMediaEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { preferences ->
+            preferences[simulatedMediaEnabledKey] = enabled
         }
     }
 }

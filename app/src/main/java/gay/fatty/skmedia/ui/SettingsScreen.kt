@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import gay.fatty.skmedia.BuildConfig
 import gay.fatty.skmedia.data.MediaScanner
+import gay.fatty.skmedia.data.SimulatedMedia
 import gay.fatty.skmedia.util.StoragePermission
 import java.io.File
 
@@ -48,6 +49,8 @@ fun SettingsScreen(
     onRemoveSource: (String) -> Unit,
     onSaveAlbumRoot: (String) -> Unit,
     onToggleBlur: (Boolean) -> Unit,
+    onToggleSimulatedMedia: (Boolean) -> Unit,
+    onResetSimulatedMedia: () -> Unit,
 ) {
     val context = LocalContext.current
     var rootInput by remember(state.albumRoot) { mutableStateOf(state.albumRoot) }
@@ -214,7 +217,7 @@ fun SettingsScreen(
 
         SectionCard(
             title = "调试",
-            subtitle = "开启后模糊图库缩略图、相册封面和预览，避免调试时看到实际媒体内容。",
+            subtitle = "调试用开关：模糊所有媒体；开启后图库改用模拟文件，不读取真实来源目录。",
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -229,6 +232,38 @@ fun SettingsScreen(
                     checked = state.blurMedia,
                     onCheckedChange = onToggleBlur,
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "模拟文件模式",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = if (state.simulatedMediaEnabled) {
+                            "当前只显示模拟文件（${SimulatedMedia.COUNT} 个）"
+                        } else {
+                            "使用 App 专属目录中的 ${SimulatedMedia.COUNT} 个模拟文件替代真实来源"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.simulatedMediaEnabled,
+                    onCheckedChange = onToggleSimulatedMedia,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onResetSimulatedMedia) {
+                    Text("重置模拟文件")
+                }
             }
         }
 

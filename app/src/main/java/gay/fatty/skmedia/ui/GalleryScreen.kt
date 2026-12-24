@@ -97,6 +97,7 @@ fun GalleryScreen(
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
 ) {
+    val activeSources = state.activeSources()
     MediaPagerContent(
         items = items,
         selectedPaths = state.selectedPaths,
@@ -105,9 +106,9 @@ fun GalleryScreen(
         blurMedia = state.blurMedia,
         resetKey = state.selectedSource,
         header = {
-            if (state.sources.isNotEmpty()) {
+            if (activeSources.isNotEmpty()) {
                 SourceChips(
-                    sources = state.sources,
+                    sources = activeSources,
                     media = state.media,
                     selectedSource = state.selectedSource,
                     onSelect = onSelectSource,
@@ -123,8 +124,8 @@ fun GalleryScreen(
                 }
                 else -> EmptyState(
                     icon = Icons.Default.PhotoLibrary,
-                    title = if (state.sources.isEmpty()) "还没有来源目录" else "没有找到媒体文件",
-                    subtitle = if (state.sources.isEmpty()) {
+                    title = if (activeSources.isEmpty()) "还没有来源目录" else "没有找到媒体文件",
+                    subtitle = if (activeSources.isEmpty()) {
                         "到设置里添加存放下载媒体的目录"
                     } else {
                         "检查来源目录是否正确，或者点击刷新"

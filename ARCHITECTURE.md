@@ -19,6 +19,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 | `MediaModels.kt` | `MediaItem` (path, name, kind, size, mtime, sourceRoot) and `Album` (name, relativePath, dirPath, count, cover). |
 | `AlbumNames.kt` | Validates album names and maps `ABCD` → `root/A/B/C/D` segments. Rejects empty, `.`, control, `/\:*?"<>|`, >48 chars. |
 | `AlbumPresets.kt` | Bottom album-assignment presets: `Google Photo` and `Telegram` album name lists. |
+| `SimulatedMedia.kt` | Debug-only simulated media: generates 60 images under app-specific external files; uses local git-ignored sample asset when present, otherwise placeholder colors. |
 | `MediaScanner.kt` | Recursive source scan (skips hidden and symlinked dirs, dedupes overlapping sources, sorts newest first); album discovery (dirs directly containing media become albums named by concatenated relative segments); single-album scan; `sourceLabel` display helper. |
 | `FileMover.kt` | Moves selected media into album dirs: creates nested dirs, unique-name conflicts (`name (1).ext`), moves matching sidecars, `renameTo` with copy+delete fallback, prunes empty dirs inside album root only. |
 | `SettingsStore.kt` | DataStore for `sources` (newline-separated list), `album_root`, and `blur_media`; defaults computed from external storage root. |
@@ -52,7 +53,7 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 2. ViewModel checks permission; when granted loads DataStore settings, then `refreshNow()`: scans sources → `media`, scans root → `albums`, scans current album detail if any. Results update immutable `SkMediaUiState`.
 3. UI renders `displayedItems()` in a fixed grid page; selection is a `Set<String>` of absolute paths, cleared on navigation/filter changes and pruned on refresh. Long-press or drag adds paths to selection; tapping a bottom preset album moves the selection.
 4. Move flow: preset album chip → `FileMover.moveToAlbum` on `Dispatchers.IO` → refresh scans → snackbar reports moved/sidecar/skipped/failure counts.
-5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media.
+5. Settings writes update DataStore, update state immediately, then refresh. Debug blur is persisted and applied to thumbnails, album covers, and viewer media. Simulated media mode is persisted and replaces active source scanning with the generated simulated directory; reset regenerates it on IO.
 
 ## Key decisions
 

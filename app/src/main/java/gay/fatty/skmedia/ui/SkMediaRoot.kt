@@ -119,6 +119,8 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     onRemoveSource = viewModel::removeSource,
                     onSaveAlbumRoot = viewModel::updateAlbumRoot,
                     onToggleBlur = viewModel::setBlurMedia,
+                    onToggleSimulatedMedia = viewModel::setSimulatedMediaEnabled,
+                    onResetSimulatedMedia = viewModel::resetSimulatedMedia,
                 )
             }
             if (state.moving) {
