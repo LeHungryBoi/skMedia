@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import gay.fatty.skmedia.BuildConfig
 import gay.fatty.skmedia.data.MediaScanner
 import gay.fatty.skmedia.util.StoragePermission
 import java.io.File
@@ -210,7 +211,7 @@ fun SettingsScreen(
         }
 
         Text(
-            text = "skMedia 1.0.0",
+            text = "skMedia ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.CenterHorizontally),

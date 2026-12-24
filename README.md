@@ -35,11 +35,27 @@ APK 输出：`app/build/outputs/apk/debug/app-debug.apk`
 
 ## 安装
 
+Debug APK（debug 签名，不能覆盖安装 release 版）：
+
 ```bash
 adb -s <设备序列号> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+签名 release APK（与 GitHub Release 同一签名，可原地升级）：
+
+```bash
+./gradlew :app:assembleRelease
+adb -s <设备序列号> install -r app/build/outputs/apk/release/app-release.apk
+```
+
 首次打开按提示授予「所有文件访问权限」，返回应用即可自动刷新。
+
+## 签名与发布
+
+- release 复用 VoltChime 的签名 key（keystore 只有别名 `upload` 一个条目）。本地从用户级 `GRADLE_USER_HOME/gradle.properties` 读取 `VOLTCHIME_KEYSTORE_PATH`、`VOLTCHIME_STORE_PASSWORD`、`VOLTCHIME_KEY_PASSWORD`（可选 `VOLTCHIME_KEY_ALIAS`，默认 `upload`）；CI 从同名环境变量读取。
+- `.github/workflows/build-release.yml` 在 push 到 `main` 或手动触发时：跑单元测试 → 解码 keystore → 构建签名 release APK → 发布 GitHub Release。tag 为 `v1.0.<run_number>`，资产名为 `skMedia-v1.0.<run_number>-release.apk`；`versionCode = run_number`，`versionName = 1.0.<run_number>`。
+- 仓库 Actions Secrets（不要提交进仓库）：`VOLTCHIME_KEYSTORE_BASE64`（`voltchime-release.jks` 的 base64）、`VOLTCHIME_STORE_PASSWORD`、`VOLTCHIME_KEY_PASSWORD`。
+- release 签名证书 SHA-256：`CA:12:8A:1C:74:AF:81:7A:B9:07:66:30:92:7A:FF:A4:97:F7:09:AC:75:9F:1F:D3:BA:4E:82:7A:88:68:A1:3A`。调试构建（debug）仍使用 debug 签名。
 
 ## 已知限制
 

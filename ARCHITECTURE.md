@@ -60,6 +60,8 @@ Single-module Android app (Kotlin + Jetpack Compose, Material 3) for managing do
 - **Sidecar handling**: ytdlnis-style `.description`/`.info.json` files stay attached to their media when moved and get the same conflict suffix.
 - **Selection state in ViewModel**: survives recomposition/rotation; dialog/viewer local UI state is `remember`/`rememberSaveable`.
 - **No database**: filesystem is the source of truth; DataStore only holds settings.
+- **Shared release signing**: `app/build.gradle.kts` reads the user-level `VOLTCHIME_*` signing properties/env vars (same keystore as VoltChime, alias `upload`). CI (`.github/workflows/build-release.yml`) decodes the keystore from repository secrets, builds a signed release APK and publishes it as a GitHub Release. Keystore and passwords never live in the repo. `versionCode = buildRunNumber`, `versionName = 1.0.<buildRunNumber>`; Settings displays `BuildConfig.VERSION_NAME`/`VERSION_CODE`.
+- **Debug vs release**: debug uses the default debug certificate and cannot update a release-signed install; release builds from CI and locally share the same certificate.
 
 ## Tests
 
