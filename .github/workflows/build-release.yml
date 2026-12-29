@@ -37,9 +37,6 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
       - name: Decode signing keystore
         env:
           VOLTCHIME_KEYSTORE_BASE64: ${{ secrets.VOLTCHIME_KEYSTORE_BASE64 }}
@@ -53,7 +50,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/signing/voltchime-release.jks"
           echo "VOLTCHIME_KEYSTORE_PATH=$RUNNER_TEMP/signing/voltchime-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build release APK (v1.0.${{ github.run_number }})
+      - name: Run unit tests and build release APK (v1.0.${{ github.run_number }})
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           VOLTCHIME_STORE_PASSWORD: ${{ secrets.VOLTCHIME_STORE_PASSWORD }}
@@ -64,10 +61,7 @@ jobs:
             echo "::error::Missing signing password secrets"
             exit 1
           fi
-          ./gradlew :app:assembleRelease \
-            --build-cache \
-            --parallel \
-            --no-daemon \
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease \
             -PbuildRunNumber="${GITHUB_RUN_NUMBER}"
 
       - name: Prepare versioned APK artifact
