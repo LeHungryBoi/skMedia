@@ -1,11 +1,11 @@
 {
-  "peacock.color": "#F1DDDF",
+  "peacock.color": "#694148",
   "workbench.colorCustomizations": {
-    "titleBar.activeBackground": "#F1DDDF",
-    "titleBar.activeForeground": "#15202b",
-    "activityBar.background": "#F1DDDF",
-    "activityBar.foreground": "#15202b",
-    "statusBar.background": "#F1DDDF",
-    "statusBar.foreground": "#15202b"
+    "titleBar.activeBackground": "#694148",
+    "titleBar.activeForeground": "#e7e7e7",
+    "activityBar.background": "#88555e",
+    "activityBar.foreground": "#e7e7e7",
+    "statusBar.background": "#694148",
+    "statusBar.foreground": "#e7e7e7"
   }
 }
