@@ -59,6 +59,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -70,10 +72,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import gay.fatty.skmedia.data.AudioFlagsSettings
+import gay.fatty.skmedia.data.FlagSeparatorStyle
 import gay.fatty.skmedia.data.DEFAULT_MIX_VOLUME
 import gay.fatty.skmedia.data.DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
 import gay.fatty.skmedia.data.DEFAULT_OTHER_MEDIA_POLICY
 import gay.fatty.skmedia.data.DEFAULT_THUMBNAIL_CACHE_MB
+import gay.fatty.skmedia.data.DEFAULT_FLAG_SEPARATOR_STYLE
 import gay.fatty.skmedia.data.GalleryFlagsSettings
 import gay.fatty.skmedia.data.MAX_MIX_VOLUME
 import gay.fatty.skmedia.data.MIN_MIX_VOLUME
@@ -125,6 +129,9 @@ fun FlagsScreen(
     var draftThumbnailCacheMb by remember(initialGalleryFlags) {
         mutableIntStateOf(initialGalleryFlags.thumbnailCacheMb)
     }
+    var draftSeparatorStyle by remember(initialGalleryFlags) {
+        mutableStateOf(initialGalleryFlags.separatorStyle)
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(FlagFilterTab.ALL) }
 
@@ -132,6 +139,7 @@ fun FlagsScreen(
     val isMixVolumeModified = abs(draftMixVolume - DEFAULT_MIX_VOLUME) >= 0.005f
     val isMuteDefaultModified = draftMuteWhenNoOtherMedia != DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
     val isThumbnailCacheModified = draftThumbnailCacheMb != DEFAULT_THUMBNAIL_CACHE_MB
+    val isSeparatorStyleModified = draftSeparatorStyle != DEFAULT_FLAG_SEPARATOR_STYLE
     val policyLabel = when (draftPolicy) {
         OtherMediaAudioPolicy.MUTE -> "默认（静音）"
         OtherMediaAudioPolicy.REDUCED_VOLUME -> "降低音量同时播放"
@@ -170,6 +178,16 @@ fun FlagsScreen(
         "$draftThumbnailCacheMb MB"
     }
 
+    val sepStyleTitle = "Flags 分隔线样式"
+    val sepStyleDesc =
+        "条目之间分隔线的画法：两端渐隐让分隔线左右各留出边距、不碰最外侧边缘，并在线条两端平滑渐隐到透明；" +
+            "通栏实线则是贯穿整行的 2dp 实色线。选择后页面立即预览，点击「应用」后保存。— 界面"
+    val sepStyleSlug = "#flag-separator-style"
+    val sepStyleLabel = when (draftSeparatorStyle) {
+        FlagSeparatorStyle.FADE -> "两端渐隐（默认）"
+        FlagSeparatorStyle.SOLID -> "通栏实线（2dp）"
+    }
+
     fun matchesTab(modified: Boolean): Boolean = when (selectedTab) {
         FlagFilterTab.ALL -> true
         FlagFilterTab.MODIFIED -> modified
@@ -184,6 +202,8 @@ fun FlagsScreen(
         matchesFlagQuery(searchQuery, muteTitle, muteDesc, muteSlug)
     val showThumbItem = matchesTab(isThumbnailCacheModified) &&
         matchesFlagQuery(searchQuery, thumbCacheTitle, thumbCacheDesc, thumbCacheSlug)
+    val showSepStyleItem = matchesTab(isSeparatorStyleModified) &&
+        matchesFlagQuery(searchQuery, sepStyleTitle, sepStyleDesc, sepStyleSlug)
 
     BackHandler(onBack = onDismiss)
 
@@ -305,6 +325,7 @@ fun FlagsScreen(
                                     draftMixVolume = DEFAULT_MIX_VOLUME
                                     draftMuteWhenNoOtherMedia = DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
                                     draftThumbnailCacheMb = DEFAULT_THUMBNAIL_CACHE_MB
+                                    draftSeparatorStyle = DEFAULT_FLAG_SEPARATOR_STYLE
                                 },
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -443,7 +464,10 @@ fun FlagsScreen(
                                         ),
                                         muteOnOpenWhenNoOtherMedia = draftMuteWhenNoOtherMedia,
                                     ),
-                                    GalleryFlagsSettings(thumbnailCacheMb = draftThumbnailCacheMb),
+                                    GalleryFlagsSettings(
+                                        thumbnailCacheMb = draftThumbnailCacheMb,
+                                        separatorStyle = draftSeparatorStyle,
+                                    ),
                                 )
                             },
                             shape = CircleShape,
@@ -471,7 +495,7 @@ fun FlagsScreen(
                     .verticalScroll(rememberScrollState())
                     .testTag("flags_list_container"),
             ) {
-                if (!showPolicyItem && !showMixItem && !showMuteItem && !showThumbItem) {
+                if (!showPolicyItem && !showMixItem && !showMuteItem && !showThumbItem && !showSepStyleItem) {
                     val emptyText = when {
                         searchQuery.isNotBlank() -> "没有匹配的开关。"
                         selectedTab == FlagFilterTab.MODIFIED -> "暂无已更改的开关。"
@@ -549,8 +573,8 @@ fun FlagsScreen(
                             }
                         }
                     }
-                    if (showMixItem || showMuteItem || showThumbItem) {
-                        FlagItemDivider()
+                    if (showMixItem || showMuteItem || showThumbItem || showSepStyleItem) {
+                        FlagItemDivider(draftSeparatorStyle)
                     }
                 }
 
@@ -638,8 +662,8 @@ fun FlagsScreen(
                             )
                         }
                     }
-                    if (showMuteItem || showThumbItem) {
-                        FlagItemDivider()
+                    if (showMuteItem || showThumbItem || showSepStyleItem) {
+                        FlagItemDivider(draftSeparatorStyle)
                     }
                 }
 
@@ -693,8 +717,8 @@ fun FlagsScreen(
                             )
                         }
                     }
-                    if (showThumbItem) {
-                        FlagItemDivider()
+                    if (showThumbItem || showSepStyleItem) {
+                        FlagItemDivider(draftSeparatorStyle)
                     }
                 }
 
@@ -747,7 +771,57 @@ fun FlagsScreen(
                             )
                         }
                     }
-                    FlagItemDivider()
+                    if (showSepStyleItem) {
+                        FlagItemDivider(draftSeparatorStyle)
+                    }
+                }
+
+                if (showSepStyleItem) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("flag_item_separator_style"),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FlagLeftColumn(
+                            modifier = Modifier.weight(1f),
+                            title = sepStyleTitle,
+                            description = sepStyleDesc,
+                            slug = sepStyleSlug,
+                            isModified = isSeparatorStyleModified,
+                            dotTag = "flag_dot_separator_style",
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FlagSelector(
+                                label = sepStyleLabel,
+                                isModified = isSeparatorStyleModified,
+                                selectorTag = "flag_separator_style_selector",
+                            ) { closeMenu ->
+                                listOf(
+                                    FlagSeparatorStyle.FADE to "两端渐隐（默认）",
+                                    FlagSeparatorStyle.SOLID to "通栏实线（2dp）",
+                                ).forEach { (style, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            draftSeparatorStyle = style
+                                            closeMenu()
+                                        },
+                                        modifier = Modifier.testTag("flag_separator_style_option_${style.name}"),
+                                    )
+                                }
+                            }
+                            FlagItemResetButton(
+                                title = sepStyleTitle,
+                                isModified = isSeparatorStyleModified,
+                                onReset = { draftSeparatorStyle = DEFAULT_FLAG_SEPARATOR_STYLE },
+                                tag = "flag_reset_separator_style_button",
+                            )
+                        }
+                    }
+                    FlagItemDivider(draftSeparatorStyle)
                 }
             }
         }
@@ -897,9 +971,32 @@ private fun FlagItemResetButton(
 }
 
 @Composable
-private fun FlagItemDivider() {
-    HorizontalDivider(
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-    )
+private fun FlagItemDivider(style: FlagSeparatorStyle) {
+    val lineColor = MaterialTheme.colorScheme.outline
+    if (style == FlagSeparatorStyle.FADE) {
+        // Inset from both edges and cross-fade the ends into transparent over the
+        // surface behind it. Pure GPU gradient fill, negligible cost per frame.
+        val brush = Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.00f to lineColor.copy(alpha = 0f),
+                0.07f to lineColor.copy(alpha = 0.55f),
+                0.14f to lineColor,
+                0.86f to lineColor,
+                0.93f to lineColor.copy(alpha = 0.55f),
+                1.00f to lineColor.copy(alpha = 0f),
+            ),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .height(2.dp)
+                .background(brush),
+        )
+    } else {
+        HorizontalDivider(
+            thickness = 2.dp,
+            color = lineColor,
+        )
+    }
 }

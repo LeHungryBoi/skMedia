@@ -9,6 +9,8 @@ class GalleryFlagsSettingsTest {
     fun defaultsAre48Mb() {
         assertEquals(48, DEFAULT_THUMBNAIL_CACHE_MB)
         assertEquals(48, GalleryFlagsSettings().thumbnailCacheMb)
+        assertEquals(FlagSeparatorStyle.FADE, GalleryFlagsSettings().separatorStyle)
+        assertEquals(FlagSeparatorStyle.FADE, DEFAULT_FLAG_SEPARATOR_STYLE)
     }
 
     @Test
@@ -21,4 +23,16 @@ class GalleryFlagsSettingsTest {
         assertEquals(MAX_THUMBNAIL_CACHE_MB, normalizeThumbnailCacheMb(256))
         assertEquals(MAX_THUMBNAIL_CACHE_MB, normalizeThumbnailCacheMb(10_000))
     }
+
+
+    @Test
+    fun separatorStyleRoundTripsThroughDataStoreString() {
+        assertEquals(FlagSeparatorStyle.SOLID, FlagSeparatorStyle.valueOf(FlagSeparatorStyle.SOLID.name))
+        assertEquals(FlagSeparatorStyle.FADE, FlagSeparatorStyle.valueOf(FlagSeparatorStyle.FADE.name))
+        assertEquals(
+            FlagSeparatorStyle.SOLID,
+            GalleryFlagsSettings(thumbnailCacheMb = 48, separatorStyle = FlagSeparatorStyle.SOLID).separatorStyle,
+        )
+    }
+
 }

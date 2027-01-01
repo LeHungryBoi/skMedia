@@ -47,6 +47,7 @@ class SettingsStore(private val context: Context) {
     private val mixPlaybackVolumeKey = floatPreferencesKey("mix_playback_volume")
     private val muteOnOpenNoOtherMediaKey = booleanPreferencesKey("mute_on_open_no_other_media")
     private val thumbnailCacheMbKey = intPreferencesKey("thumbnail_cache_budget_mb")
+    private val flagSeparatorStyleKey = stringPreferencesKey("flag_separator_style")
 
     private val defaults = AppSettings.defaults(
         runCatching { Environment.getExternalStorageDirectory().absolutePath }.getOrNull()
@@ -73,6 +74,9 @@ class SettingsStore(private val context: Context) {
             prefs[muteOnOpenNoOtherMediaKey] ?: defaults.audioFlags.muteOnOpenWhenNoOtherMedia
         val thumbnailCacheMb = prefs[thumbnailCacheMbKey]?.let(::normalizeThumbnailCacheMb)
             ?: defaults.galleryFlags.thumbnailCacheMb
+        val separatorStyle = prefs[flagSeparatorStyleKey]?.let { raw ->
+            runCatching { FlagSeparatorStyle.valueOf(raw) }.getOrNull()
+        } ?: defaults.galleryFlags.separatorStyle
         return AppSettings(
             sources = sources,
             albumRoot = albumRoot,
@@ -83,7 +87,10 @@ class SettingsStore(private val context: Context) {
                 mixVolume = mixVolume,
                 muteOnOpenWhenNoOtherMedia = muteOnOpenNoOtherMedia,
             ),
-            galleryFlags = GalleryFlagsSettings(thumbnailCacheMb = thumbnailCacheMb),
+            galleryFlags = GalleryFlagsSettings(
+                thumbnailCacheMb = thumbnailCacheMb,
+                separatorStyle = separatorStyle,
+            ),
         )
     }
 
@@ -91,6 +98,7 @@ class SettingsStore(private val context: Context) {
         val mb = normalizeThumbnailCacheMb(galleryFlags.thumbnailCacheMb)
         context.settingsDataStore.edit { preferences ->
             preferences[thumbnailCacheMbKey] = mb
+            preferences[flagSeparatorStyleKey] = galleryFlags.separatorStyle.name
         }
     }
 
