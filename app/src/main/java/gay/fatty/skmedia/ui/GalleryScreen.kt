@@ -75,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -104,6 +105,7 @@ import gay.fatty.skmedia.ui.theme.skeuoFrame
 import gay.fatty.skmedia.ui.theme.skeuoPanel
 import gay.fatty.skmedia.ui.theme.skeuoRaised
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.ceil
 
 data class ViewerRequest(val items: List<MediaItem>, val startIndex: Int)
@@ -891,10 +893,14 @@ private fun PageBar(
     onToggleWorkspace: (() -> Unit)? = null,
 ) {
     val tokens = remember(page, pageCount) { pageTokens(page, pageCount) }
+    val latestPage by rememberUpdatedState(page)
+    val latestPageCount by rememberUpdatedState(pageCount)
+    val latestOnPage by rememberUpdatedState(onPage)
     Row(
         modifier = modifier
             .skeuoPanel(color = MaterialTheme.colorScheme.surface, intensity = 0.55f)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 4.dp)
+            .pageBarDragToPage({ latestPage }, { latestPageCount }, { latestOnPage(it) }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompactIconButton(onClick = onDelete, enabled = deleteEnabled) {
@@ -1055,6 +1061,59 @@ private fun CompactIconButton(
     ) {
         CompositionLocalProvider(LocalContentColor provides contentTint) {
             content()
+        }
+    }
+}
+
+/** Horizontal drag distance required to move the pager by one page. Kept generous so taps and
+ *  small jitters never flip the page. */
+private val PageDragPerPage = 56.dp
+
+/**
+ * Drag-to-pager gesture for the bottom PageBar: press anywhere on the bar and drag right to
+ * step toward later pages, left toward earlier ones — one page per [PageDragPerPage] of
+ * movement, so the current page follows the finger. Runs on [PointerEventPass.Initial] and
+ * consumes movement once it activates, which both outranks the page-number strip's own
+ * horizontal scroll and cancels accidental token clicks. Taps are unaffected: nothing is
+ * consumed until the pointer travels past the system touch slop, so a plain tap still lands
+ * on the pressed page-number/button.
+ */
+private fun Modifier.pageBarDragToPage(
+    currentPage: () -> Int,
+    pageCount: () -> Int,
+    onPage: (Int) -> Unit,
+): Modifier = pointerInput(Unit) {
+    val perPagePx = PageDragPerPage.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = false)
+        var dragging = false
+        var dragAccum = 0f
+        var gesturePage = currentPage()
+        var lastX = down.position.x
+        val slop = viewConfiguration.touchSlop
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            val dx = change.position.x - lastX
+            lastX = change.position.x
+            if (!dragging) {
+                dragAccum += dx
+                if (abs(dragAccum) > slop) {
+                    dragging = true
+                    dragAccum = 0f
+                    gesturePage = currentPage()
+                }
+            } else {
+                dragAccum += dx
+                val pages = (dragAccum / perPagePx).toInt()
+                if (pages != 0) {
+                    dragAccum -= pages * perPagePx
+                    gesturePage = (gesturePage + pages).coerceIn(0, pageCount() - 1)
+                    onPage(gesturePage)
+                }
+                change.consume()
+            }
+            if (!change.pressed) break
         }
     }
 }
