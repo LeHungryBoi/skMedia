@@ -1,6 +1,10 @@
 package gay.fatty.skmedia.ui
 
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -56,7 +60,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -73,6 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -98,15 +102,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import gay.fatty.skmedia.data.AlbumPresets
 import gay.fatty.skmedia.data.AudioFlagsSettings
+import gay.fatty.skmedia.data.DEFAULT_THUMBNAIL_CACHE_MB
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaKind
 import gay.fatty.skmedia.data.MediaScanner
+import gay.fatty.skmedia.data.normalizeThumbnailCacheMb
 import gay.fatty.skmedia.ui.theme.RecessedDivider
 import gay.fatty.skmedia.ui.theme.skeuoFrame
 import gay.fatty.skmedia.ui.theme.skeuoPanel
 import gay.fatty.skmedia.ui.theme.skeuoRaised
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -146,6 +157,7 @@ fun GalleryScreen(
     onToggleWorkspace: () -> Unit = {},
     onClearAllPending: () -> Unit = {},
     onClearSelectedPending: () -> Unit = {},
+    thumbnailCacheMb: Int = DEFAULT_THUMBNAIL_CACHE_MB,
 ) {
     val activeSources = state.activeSources()
     MediaPagerContent(
@@ -155,6 +167,7 @@ fun GalleryScreen(
         selectionMode = state.selectionMode,
         moving = state.moving,
         blurMedia = state.blurMedia,
+        thumbnailCacheMb = thumbnailCacheMb,
         resetKey = Pair(state.selectedSource, state.workspaceFilterActive),
         workspaceFilterActive = state.workspaceFilterActive,
         workspaceCount = state.workspacePaths.size,
@@ -327,6 +340,7 @@ private fun MediaPagerContent(
     onToggleWorkspace: (() -> Unit)? = null,
     onClearAllPending: () -> Unit = {},
     onClearSelectedPending: () -> Unit = {},
+    thumbnailCacheMb: Int = DEFAULT_THUMBNAIL_CACHE_MB,
 ) {
     val pendingAlbums = remember(pendingAssignments) { pendingAssignments.values.toSet() }
     var page by rememberSaveable { mutableIntStateOf(0) }
@@ -376,26 +390,65 @@ private fun MediaPagerContent(
                         if (page != currentPage) page = currentPage
                     }
 
-                    // Warm Coil's memory cache for the neighboring pages so rapid
-                    // back-and-forth flips render instantly: prefill jobs are NOT tied to
-                    // composables, so they finish decoding even after the user has already
-                    // flipped away, and grid requests use the same explicit size so the
-                    // cache keys match exactly.
+                    // Eager forward lookahead: as soon as the page settles (and immediately
+                    // on open), decode the NEXT pages into ThumbnailBitmapCache one page at
+                    // a time — loading begins on its own, the user never has to flip first.
+                    // Debounced so scrubbing restarts the effect without enqueueing stale
+                    // work, cancellable (LaunchedEffect cancellation aborts in-flight
+                    // loads), sequential per page (queue depth stays ~one page, never
+                    // starves the visible page), and bounded by a share of the thumbnail
+                    // cache budget so even a 100k-photo library only ever decodes what the
+                    // cache can actually hold.
                     val context = LocalContext.current
                     val thumbPx = with(density) { cellWidth.roundToPx() }
-                    LaunchedEffect(currentPage, pageCount, items, thumbPx) {
+                    LaunchedEffect(thumbnailCacheMb) {
+                        applyThumbnailCacheBudgetMb(thumbnailCacheMb)
+                    }
+                    LaunchedEffect(
+                        currentPage,
+                        pageCount,
+                        items,
+                        pageSize,
+                        thumbPx,
+                        thumbnailCacheMb,
+                    ) {
+                        delay(220)
                         val loader = context.imageLoader
-                        for (neighbor in intArrayOf(currentPage - 1, currentPage + 1)) {
-                            if (neighbor < 0 || neighbor >= pageCount) continue
-                            val start = neighbor * pageSize
-                            for (item in items.subList(start, minOf(items.size, start + pageSize))) {
-                                loader.enqueue(
-                                    ImageRequest.Builder(context)
-                                        .data(File(item.path))
-                                        .size(thumbPx, thumbPx)
-                                        .crossfade(false)
-                                        .build(),
-                                )
+                        val bytesPerThumb = 4L * thumbPx * thumbPx
+                        val cacheBudgetBytes =
+                            normalizeThumbnailCacheMb(thumbnailCacheMb) * 1024L * 1024L
+                        val aheadBudgetBytes = (cacheBudgetBytes * 3L) / 5L
+                        val aheadPages = (aheadBudgetBytes / (bytesPerThumb * pageSize))
+                            .toInt()
+                            .coerceIn(1, LookaheadMaxPages)
+                        val pages = buildList {
+                            for (p in (currentPage + 1) until minOf(pageCount, currentPage + 1 + aheadPages)) {
+                                add(p)
+                            }
+                            if (currentPage > 0) add(currentPage - 1)
+                        }
+                        coroutineScope {
+                            for (p in pages) {
+                                val start = p * pageSize
+                                val slice = items.subList(start, minOf(items.size, start + pageSize))
+                                slice.map { item ->
+                                    async {
+                                        val key = thumbCacheKey(item.path, thumbPx)
+                                        if (ThumbnailBitmapCache.get(key) != null) return@async
+                                        val request = ImageRequest.Builder(context)
+                                            .data(File(item.path))
+                                            .size(thumbPx, thumbPx)
+                                            .crossfade(false)
+                                            .allowHardware(false)
+                                            .build()
+                                        val result = loader.execute(request)
+                                        if (result is SuccessResult) {
+                                            (result.drawable as? BitmapDrawable)?.bitmap?.let {
+                                                ThumbnailBitmapCache.put(key, it)
+                                            }
+                                        }
+                                    }
+                                }.awaitAll()
                             }
                         }
                     }
@@ -1577,6 +1630,32 @@ private fun MediaThumbnail(
     }
 }
 
+/** Upper bound on how many pages the eager lookahead may decode ahead of the current
+ *  page (also capped by 60% of the thumbnail cache budget, see MediaPagerContent). */
+private const val LookaheadMaxPages = 24
+
+/** Process-wide LRU of decoded grid thumbnails. Capacity starts at the default budget
+ *  and is resized from the Flags setting (see [applyThumbnailCacheBudgetMb]). A thumbnail
+ *  decoded once (by a cell or the eager lookahead) is drawn synchronously on the very
+ *  first frame when its page is shown — no gray placeholder, no async re-decode, immune
+ *  to in-flight loads being cancelled by rapid page flips. */
+private val ThumbnailBitmapCache = object : LruCache<String, Bitmap>(
+    DEFAULT_THUMBNAIL_CACHE_MB * 1024 * 1024,
+) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+}
+
+/** Applies the configured memory budget (MB) to [ThumbnailBitmapCache]. Called at startup
+ *  and whenever the Flags setting is applied; resizing downward trims the cache in place. */
+internal fun applyThumbnailCacheBudgetMb(mb: Int) {
+    val bytes = normalizeThumbnailCacheMb(mb) * 1024 * 1024
+    if (ThumbnailBitmapCache.maxSize() != bytes) {
+        ThumbnailBitmapCache.resize(bytes)
+    }
+}
+
+private fun thumbCacheKey(path: String, px: Int): String = "$path@$px"
+
 @Composable
 fun BlurredMediaImage(
     path: String,
@@ -1588,27 +1667,50 @@ fun BlurredMediaImage(
     crossfade: Boolean = true,
 ) {
     val context = LocalContext.current
-    // Remembered request: a stable ImageRequest instance keeps Coil from restarting the
-    // load on every recomposition of the calling composable (selection toggles, pending
-    // label changes, page flips), which used to flash the gray placeholder back in.
-    val request = remember(path, requestSize, crossfade) {
-        val builder = ImageRequest.Builder(context)
-            .data(File(path))
-            .crossfade(crossfade)
-        if (requestSize != null) {
-            builder.size(requestSize.width, requestSize.height)
-        }
-        builder.build()
-    }
+    val cacheKey = requestSize?.let { thumbCacheKey(path, it.width) }
+    val cached = cacheKey?.let { ThumbnailBitmapCache.get(it) }
+    val imageModifier = Modifier
+        .fillMaxSize()
+        .then(if (blur) Modifier.blur(36.dp) else Modifier)
     Box(modifier = modifier) {
-        AsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (blur) Modifier.blur(36.dp) else Modifier),
-        )
+        if (cached != null) {
+            // Synchronous cache hit: drawn immediately, no placeholder frame, no request.
+            Image(
+                bitmap = cached.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = imageModifier,
+            )
+        } else {
+            // Remembered request: a stable ImageRequest instance keeps Coil from
+            // restarting the load on every recomposition of the calling composable
+            // (selection toggles, pending label changes, page flips).
+            val request = remember(path, requestSize, crossfade) {
+                val builder = ImageRequest.Builder(context)
+                    .data(File(path))
+                    .crossfade(crossfade)
+                    // Thumbnails land in ThumbnailBitmapCache, which needs a software
+                    // bitmap; the full-size viewer keeps hardware bitmaps.
+                    .allowHardware(requestSize == null)
+                if (requestSize != null) {
+                    builder.size(requestSize.width, requestSize.height)
+                }
+                builder.build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                onSuccess = { state ->
+                    if (cacheKey != null) {
+                        (state.result.drawable as? BitmapDrawable)?.bitmap?.let {
+                            ThumbnailBitmapCache.put(cacheKey, it)
+                        }
+                    }
+                },
+                modifier = imageModifier,
+            )
+        }
         if (blur) {
             Box(
                 modifier = Modifier

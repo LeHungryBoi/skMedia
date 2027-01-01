@@ -242,7 +242,7 @@ fun SettingsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Flags / 实验开关", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "调整视频默认静音、其他媒体并存时的音频策略与混音音量默认值。",
+                        text = "调整视频默认静音、其他媒体并存时的音频策略与混音音量默认值，以及缩略图缓存内存上限。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

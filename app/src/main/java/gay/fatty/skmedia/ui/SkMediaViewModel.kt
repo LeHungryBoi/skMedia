@@ -7,6 +7,8 @@ import gay.fatty.skmedia.data.Album
 import gay.fatty.skmedia.data.AlbumNameResult
 import gay.fatty.skmedia.data.AlbumNames
 import gay.fatty.skmedia.data.AudioFlagsSettings
+import gay.fatty.skmedia.data.GalleryFlagsSettings
+import gay.fatty.skmedia.data.normalizeThumbnailCacheMb
 import gay.fatty.skmedia.data.ConfirmedMediaRecord
 import gay.fatty.skmedia.data.ConfirmedMediaStore
 import gay.fatty.skmedia.data.MediaItem
@@ -54,6 +56,7 @@ data class SkMediaUiState(
     val simulatedMediaEnabled: Boolean = false,
     val simulatedMediaPath: String = "",
     val audioFlags: AudioFlagsSettings = AudioFlagsSettings(),
+    val galleryFlags: GalleryFlagsSettings = GalleryFlagsSettings(),
     val workspaceFilterActive: Boolean = false,
     val workspacePaths: Set<String> = emptySet(),
 )
@@ -140,8 +143,10 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
                         simulatedMediaEnabled = settings.simulatedMediaEnabled,
                         simulatedMediaPath = simulatedMediaDir.absolutePath,
                         audioFlags = settings.audioFlags,
+                        galleryFlags = settings.galleryFlags,
                     )
                 }
+                applyThumbnailCacheBudgetMb(settings.galleryFlags.thumbnailCacheMb)
                 refreshNow()
             }
         } else {
@@ -372,6 +377,15 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
     fun saveAudioFlags(audioFlags: AudioFlagsSettings) {
         _uiState.update { it.copy(audioFlags = audioFlags) }
         viewModelScope.launch { settingsStore.saveAudioFlags(audioFlags) }
+    }
+
+    fun saveGalleryFlags(galleryFlags: GalleryFlagsSettings) {
+        val normalized = galleryFlags.copy(
+            thumbnailCacheMb = normalizeThumbnailCacheMb(galleryFlags.thumbnailCacheMb),
+        )
+        _uiState.update { it.copy(galleryFlags = normalized) }
+        applyThumbnailCacheBudgetMb(normalized.thumbnailCacheMb)
+        viewModelScope.launch { settingsStore.saveGalleryFlags(normalized) }
     }
 
     fun confirmPendingAssignments() {

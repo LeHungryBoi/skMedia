@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +73,8 @@ import gay.fatty.skmedia.data.AudioFlagsSettings
 import gay.fatty.skmedia.data.DEFAULT_MIX_VOLUME
 import gay.fatty.skmedia.data.DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
 import gay.fatty.skmedia.data.DEFAULT_OTHER_MEDIA_POLICY
+import gay.fatty.skmedia.data.DEFAULT_THUMBNAIL_CACHE_MB
+import gay.fatty.skmedia.data.GalleryFlagsSettings
 import gay.fatty.skmedia.data.MAX_MIX_VOLUME
 import gay.fatty.skmedia.data.MIN_MIX_VOLUME
 import gay.fatty.skmedia.data.OtherMediaAudioPolicy
@@ -104,8 +107,9 @@ private fun matchesFlagQuery(
 @Composable
 fun FlagsScreen(
     initialFlags: AudioFlagsSettings,
+    initialGalleryFlags: GalleryFlagsSettings,
     onDismiss: () -> Unit,
-    onConfirm: (AudioFlagsSettings) -> Unit,
+    onConfirm: (AudioFlagsSettings, GalleryFlagsSettings) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -118,12 +122,16 @@ fun FlagsScreen(
     var draftMuteWhenNoOtherMedia by remember(initialFlags) {
         mutableStateOf(initialFlags.muteOnOpenWhenNoOtherMedia)
     }
+    var draftThumbnailCacheMb by remember(initialGalleryFlags) {
+        mutableIntStateOf(initialGalleryFlags.thumbnailCacheMb)
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(FlagFilterTab.ALL) }
 
     val isPolicyModified = draftPolicy != DEFAULT_OTHER_MEDIA_POLICY
     val isMixVolumeModified = abs(draftMixVolume - DEFAULT_MIX_VOLUME) >= 0.005f
     val isMuteDefaultModified = draftMuteWhenNoOtherMedia != DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
+    val isThumbnailCacheModified = draftThumbnailCacheMb != DEFAULT_THUMBNAIL_CACHE_MB
     val policyLabel = when (draftPolicy) {
         OtherMediaAudioPolicy.MUTE -> "默认（静音）"
         OtherMediaAudioPolicy.REDUCED_VOLUME -> "降低音量同时播放"
@@ -151,6 +159,17 @@ fun FlagsScreen(
             "才按该策略申请临时焦点。— 音频"
     val muteSlug = "#mute-on-open-no-other-media"
 
+    val thumbCacheTitle = "缩略图缓存内存上限"
+    val thumbCacheDesc =
+        "已解码缩略图占用的内存缓存硬上限（LRU，超出自动淘汰最久未用的），同时决定图库打开后" +
+            "后台预读能往后解多少页（缓存预算的 60%，最多 24 页）。默认 48 MB，应用后立即生效。— 图库"
+    val thumbCacheSlug = "#thumbnail-cache-budget"
+    val thumbCacheLabel = if (draftThumbnailCacheMb == DEFAULT_THUMBNAIL_CACHE_MB) {
+        "默认 (48 MB)"
+    } else {
+        "$draftThumbnailCacheMb MB"
+    }
+
     fun matchesTab(modified: Boolean): Boolean = when (selectedTab) {
         FlagFilterTab.ALL -> true
         FlagFilterTab.MODIFIED -> modified
@@ -163,6 +182,8 @@ fun FlagsScreen(
         matchesFlagQuery(searchQuery, mixTitle, mixDesc, mixSlug)
     val showMuteItem = matchesTab(isMuteDefaultModified) &&
         matchesFlagQuery(searchQuery, muteTitle, muteDesc, muteSlug)
+    val showThumbItem = matchesTab(isThumbnailCacheModified) &&
+        matchesFlagQuery(searchQuery, thumbCacheTitle, thumbCacheDesc, thumbCacheSlug)
 
     BackHandler(onBack = onDismiss)
 
@@ -283,6 +304,7 @@ fun FlagsScreen(
                                     draftPolicy = DEFAULT_OTHER_MEDIA_POLICY
                                     draftMixVolume = DEFAULT_MIX_VOLUME
                                     draftMuteWhenNoOtherMedia = DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
+                                    draftThumbnailCacheMb = DEFAULT_THUMBNAIL_CACHE_MB
                                 },
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -300,7 +322,7 @@ fun FlagsScreen(
                         }
 
                         Text(
-                            text = "skMedia Flags · 实验性音频默认值。更改点击「应用」后保存，并在下次打开视频时生效。",
+                            text = "skMedia Flags · 实验性默认值（音频 / 图库）。更改点击「应用」后保存，音频设置下次打开视频时生效，缓存上限立即生效。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp,
@@ -394,7 +416,7 @@ fun FlagsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "更改会在点击「应用」并下次打开视频时生效。",
+                            text = "更改点击「应用」后保存：音频策略下次打开视频时生效，图库缓存上限立即生效。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp,
@@ -421,6 +443,7 @@ fun FlagsScreen(
                                         ),
                                         muteOnOpenWhenNoOtherMedia = draftMuteWhenNoOtherMedia,
                                     ),
+                                    GalleryFlagsSettings(thumbnailCacheMb = draftThumbnailCacheMb),
                                 )
                             },
                             shape = CircleShape,
@@ -448,7 +471,7 @@ fun FlagsScreen(
                     .verticalScroll(rememberScrollState())
                     .testTag("flags_list_container"),
             ) {
-                if (!showPolicyItem && !showMixItem && !showMuteItem) {
+                if (!showPolicyItem && !showMixItem && !showMuteItem && !showThumbItem) {
                     val emptyText = when {
                         searchQuery.isNotBlank() -> "没有匹配的开关。"
                         selectedTab == FlagFilterTab.MODIFIED -> "暂无已更改的开关。"
@@ -526,7 +549,7 @@ fun FlagsScreen(
                             }
                         }
                     }
-                    if (showMixItem || showMuteItem) {
+                    if (showMixItem || showMuteItem || showThumbItem) {
                         FlagItemDivider()
                     }
                 }
@@ -615,7 +638,7 @@ fun FlagsScreen(
                             )
                         }
                     }
-                    if (showMuteItem) {
+                    if (showMuteItem || showThumbItem) {
                         FlagItemDivider()
                     }
                 }
@@ -667,6 +690,60 @@ fun FlagsScreen(
                                     draftMuteWhenNoOtherMedia = DEFAULT_MUTE_ON_OPEN_WHEN_NO_OTHER_MEDIA
                                 },
                                 tag = "flag_reset_mute_on_open_button",
+                            )
+                        }
+                    }
+                    if (showThumbItem) {
+                        FlagItemDivider()
+                    }
+                }
+
+                if (showThumbItem) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("flag_item_thumbnail_cache_budget"),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FlagLeftColumn(
+                            modifier = Modifier.weight(1f),
+                            title = thumbCacheTitle,
+                            description = thumbCacheDesc,
+                            slug = thumbCacheSlug,
+                            isModified = isThumbnailCacheModified,
+                            dotTag = "flag_dot_thumbnail_cache_budget",
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FlagSelector(
+                                label = thumbCacheLabel,
+                                isModified = isThumbnailCacheModified,
+                                selectorTag = "flag_thumbnail_cache_selector",
+                            ) { closeMenu ->
+                                listOf(
+                                    24 to "24 MB",
+                                    32 to "32 MB",
+                                    DEFAULT_THUMBNAIL_CACHE_MB to "默认 (48 MB)",
+                                    64 to "64 MB",
+                                    96 to "96 MB",
+                                    128 to "128 MB",
+                                ).forEach { (mb, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            draftThumbnailCacheMb = mb
+                                            closeMenu()
+                                        },
+                                        modifier = Modifier.testTag("flag_thumbnail_cache_option_$mb"),
+                                    )
+                                }
+                            }
+                            FlagItemResetButton(
+                                title = thumbCacheTitle,
+                                isModified = isThumbnailCacheModified,
+                                onReset = { draftThumbnailCacheMb = DEFAULT_THUMBNAIL_CACHE_MB },
+                                tag = "flag_reset_thumbnail_cache_budget_button",
                             )
                         }
                     }

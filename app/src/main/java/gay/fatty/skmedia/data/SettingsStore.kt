@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ data class AppSettings(
     val blurMedia: Boolean = false,
     val simulatedMediaEnabled: Boolean = false,
     val audioFlags: AudioFlagsSettings = AudioFlagsSettings(),
+    val galleryFlags: GalleryFlagsSettings = GalleryFlagsSettings(),
 ) {
     companion object {
         const val ROOT_FOLDER_NAME = "skMedia"
@@ -44,6 +46,7 @@ class SettingsStore(private val context: Context) {
     private val otherMediaAudioPolicyKey = stringPreferencesKey("other_media_audio_policy")
     private val mixPlaybackVolumeKey = floatPreferencesKey("mix_playback_volume")
     private val muteOnOpenNoOtherMediaKey = booleanPreferencesKey("mute_on_open_no_other_media")
+    private val thumbnailCacheMbKey = intPreferencesKey("thumbnail_cache_budget_mb")
 
     private val defaults = AppSettings.defaults(
         runCatching { Environment.getExternalStorageDirectory().absolutePath }.getOrNull()
@@ -68,6 +71,8 @@ class SettingsStore(private val context: Context) {
             ?: defaults.audioFlags.mixVolume
         val muteOnOpenNoOtherMedia =
             prefs[muteOnOpenNoOtherMediaKey] ?: defaults.audioFlags.muteOnOpenWhenNoOtherMedia
+        val thumbnailCacheMb = prefs[thumbnailCacheMbKey]?.let(::normalizeThumbnailCacheMb)
+            ?: defaults.galleryFlags.thumbnailCacheMb
         return AppSettings(
             sources = sources,
             albumRoot = albumRoot,
@@ -78,7 +83,15 @@ class SettingsStore(private val context: Context) {
                 mixVolume = mixVolume,
                 muteOnOpenWhenNoOtherMedia = muteOnOpenNoOtherMedia,
             ),
+            galleryFlags = GalleryFlagsSettings(thumbnailCacheMb = thumbnailCacheMb),
         )
+    }
+
+    suspend fun saveGalleryFlags(galleryFlags: GalleryFlagsSettings) {
+        val mb = normalizeThumbnailCacheMb(galleryFlags.thumbnailCacheMb)
+        context.settingsDataStore.edit { preferences ->
+            preferences[thumbnailCacheMbKey] = mb
+        }
     }
 
     suspend fun saveAudioFlags(audioFlags: AudioFlagsSettings) {

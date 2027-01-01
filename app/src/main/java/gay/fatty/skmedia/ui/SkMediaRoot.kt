@@ -127,6 +127,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onToggleWorkspace = viewModel::toggleWorkspaceFilter,
                         onClearAllPending = viewModel::clearAllPending,
                         onClearSelectedPending = viewModel::clearPendingForSelection,
+                        thumbnailCacheMb = state.galleryFlags.thumbnailCacheMb,
                     )
                     is Screen.AlbumDetail -> AlbumDetailScreen(
                         state = state,
@@ -181,9 +182,11 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
         if (showFlagsScreen) {
             FlagsScreen(
                 initialFlags = state.audioFlags,
+                initialGalleryFlags = state.galleryFlags,
                 onDismiss = { showFlagsScreen = false },
-                onConfirm = { audioFlags ->
+                onConfirm = { audioFlags, galleryFlags ->
                     viewModel.saveAudioFlags(audioFlags)
+                    viewModel.saveGalleryFlags(galleryFlags)
                     showFlagsScreen = false
                 },
             )
