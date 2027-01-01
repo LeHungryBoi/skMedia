@@ -1,12 +1,24 @@
 package gay.fatty.skmedia.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -18,8 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -34,7 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +61,6 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var viewerRequest by remember { mutableStateOf<ViewerRequest?>(null) }
-    var showCustomAlbumDialog by remember { mutableStateOf(false) }
     var showFlagsScreen by remember { mutableStateOf(false) }
 
     val selectionMode = state.selectionMode
@@ -106,14 +119,14 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onRefresh = viewModel::refresh,
                         onSelectPaths = viewModel::addSelection,
                         onToggleSelect = viewModel::toggleSelection,
-                        onToggleSelectAll = viewModel::toggleSelectAll,
                         onExitSelection = viewModel::clearSelection,
                         onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
                         onAssignAlbum = viewModel::assignSelectionToAlbum,
-                        onCustomAlbum = { showCustomAlbumDialog = true },
                         onConfirmAssignments = viewModel::confirmPendingAssignments,
                         onDeleteSelected = viewModel::deleteSelectedMedia,
                         onToggleWorkspace = viewModel::toggleWorkspaceFilter,
+                        onClearAllPending = viewModel::clearAllPending,
+                        onClearSelectedPending = viewModel::clearPendingForSelection,
                     )
                     is Screen.AlbumDetail -> AlbumDetailScreen(
                         state = state,
@@ -122,13 +135,13 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onRefresh = viewModel::refresh,
                         onSelectPaths = viewModel::addSelection,
                         onToggleSelect = viewModel::toggleSelection,
-                        onToggleSelectAll = viewModel::toggleSelectAll,
                         onExitSelection = viewModel::clearSelection,
                         onOpen = { index -> viewerRequest = ViewerRequest(displayed, index) },
                         onAssignAlbum = viewModel::assignSelectionToAlbum,
-                        onCustomAlbum = { showCustomAlbumDialog = true },
                         onConfirmAssignments = viewModel::confirmPendingAssignments,
                         onDeleteSelected = viewModel::deleteSelectedMedia,
+                        onClearAllPending = viewModel::clearAllPending,
+                        onClearSelectedPending = viewModel::clearPendingForSelection,
                     )
                     Screen.Albums -> AlbumsScreen(
                         albums = state.albums,
@@ -154,20 +167,6 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                     )
                 }
             }
-        }
-
-        if (showCustomAlbumDialog) {
-            MoveToAlbumDialog(
-                selectedCount = state.selectedPaths.size,
-                albumRoot = state.albumRoot,
-                albums = state.albums,
-                currentAlbum = (state.screen as? Screen.AlbumDetail)?.albumName,
-                onDismiss = { showCustomAlbumDialog = false },
-                onConfirm = { albumName ->
-                    showCustomAlbumDialog = false
-                    viewModel.assignSelectionToAlbum(albumName)
-                },
-            )
         }
 
         viewerRequest?.let { request ->
@@ -215,46 +214,88 @@ private fun MainNavigationBar(current: Screen, onSelect: (Screen) -> Unit) {
     )
     Column {
         RecessedDivider()
-        NavigationBar(
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(52.dp),
         ) {
-            NavigationBarItem(
+            NavTab(
                 selected = tab == Screen.Gallery,
+                label = "图库",
+                icon = Icons.Default.PhotoLibrary,
+                labelStyle = navLabelStyle,
                 onClick = { onSelect(Screen.Gallery) },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp),
-                    )
-                },
-                label = { Text("图库", style = navLabelStyle) },
+                modifier = Modifier.weight(1f),
             )
-            NavigationBarItem(
+            NavTab(
                 selected = tab == Screen.Albums,
+                label = "相册",
+                icon = Icons.Default.PhotoAlbum,
+                labelStyle = navLabelStyle,
                 onClick = { onSelect(Screen.Albums) },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.PhotoAlbum,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp),
-                    )
-                },
-                label = { Text("相册", style = navLabelStyle) },
+                modifier = Modifier.weight(1f),
             )
-            NavigationBarItem(
+            NavTab(
                 selected = tab == Screen.Settings,
+                label = "设置",
+                icon = Icons.Default.Settings,
+                labelStyle = navLabelStyle,
                 onClick = { onSelect(Screen.Settings) },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp),
-                    )
-                },
-                label = { Text("设置", style = navLabelStyle) },
+                modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+/**
+ * Compact bottom-nav tab. Icon and label are packed with a 1dp gap inside a fixed-height row,
+ * so shortening the bar compresses the actual content instead of cropping it (the Material3
+ * NavigationBar has an internal 80dp min height and large built-in spacings that cannot shrink).
+ */
+@Composable
+private fun NavTab(
+    selected: Boolean,
+    label: String,
+    icon: ImageVector,
+    labelStyle: TextStyle,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .clipToBounds(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(56.dp)
+                .height(28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50)),
+                )
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = contentColor,
+            )
+        }
+        Spacer(Modifier.height(1.dp))
+        Text(label, style = labelStyle, color = contentColor, maxLines = 1)
     }
 }

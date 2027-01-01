@@ -73,7 +73,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,6 +81,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -133,14 +133,14 @@ fun GalleryScreen(
     onRefresh: () -> Unit,
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
-    onToggleSelectAll: () -> Unit,
     onExitSelection: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
-    onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
     onDeleteSelected: () -> Unit,
     onToggleWorkspace: () -> Unit = {},
+    onClearAllPending: () -> Unit = {},
+    onClearSelectedPending: () -> Unit = {},
 ) {
     val activeSources = state.activeSources()
     MediaPagerContent(
@@ -167,6 +167,7 @@ fun GalleryScreen(
                     onExitSelection = onExitSelection,
                     workspaceFilterActive = state.workspaceFilterActive,
                     workspaceCount = state.workspacePaths.size,
+                    hasPending = state.pendingAssignments.isNotEmpty(),
                     onToggleWorkspace = onToggleWorkspace,
                 )
             }
@@ -200,12 +201,12 @@ fun GalleryScreen(
         },
         onSelectPaths = onSelectPaths,
         onToggleSelect = onToggleSelect,
-        onToggleSelectAll = onToggleSelectAll,
         onOpen = onOpen,
         onAssignAlbum = onAssignAlbum,
-        onCustomAlbum = onCustomAlbum,
         onConfirmAssignments = onConfirmAssignments,
         onDeleteSelected = onDeleteSelected,
+        onClearAllPending = onClearAllPending,
+        onClearSelectedPending = onClearSelectedPending,
     )
 }
 
@@ -217,13 +218,13 @@ fun AlbumDetailScreen(
     onRefresh: () -> Unit,
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
-    onToggleSelectAll: () -> Unit,
     onExitSelection: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
-    onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onClearAllPending: () -> Unit = {},
+    onClearSelectedPending: () -> Unit = {},
 ) {
     val albumName = (state.screen as? Screen.AlbumDetail)?.albumName.orEmpty()
     MediaPagerContent(
@@ -290,12 +291,12 @@ fun AlbumDetailScreen(
         },
         onSelectPaths = onSelectPaths,
         onToggleSelect = onToggleSelect,
-        onToggleSelectAll = onToggleSelectAll,
         onOpen = onOpen,
         onAssignAlbum = onAssignAlbum,
-        onCustomAlbum = onCustomAlbum,
         onConfirmAssignments = onConfirmAssignments,
         onDeleteSelected = onDeleteSelected,
+        onClearAllPending = onClearAllPending,
+        onClearSelectedPending = onClearSelectedPending,
     )
 }
 
@@ -312,17 +313,16 @@ private fun MediaPagerContent(
     emptyContent: @Composable () -> Unit,
     onSelectPaths: (Collection<String>) -> Unit,
     onToggleSelect: (String) -> Unit,
-    onToggleSelectAll: () -> Unit,
     onOpen: (Int) -> Unit,
     onAssignAlbum: (String) -> Unit,
-    onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
     onDeleteSelected: () -> Unit,
     workspaceFilterActive: Boolean = false,
     workspaceCount: Int = 0,
     onToggleWorkspace: (() -> Unit)? = null,
+    onClearAllPending: () -> Unit = {},
+    onClearSelectedPending: () -> Unit = {},
 ) {
-    val allSelected = items.isNotEmpty() && selectedPaths.containsAll(items.map { it.path })
     val pendingAlbums = remember(pendingAssignments) { pendingAssignments.values.toSet() }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -330,14 +330,14 @@ private fun MediaPagerContent(
 
     Column(Modifier.fillMaxSize()) {
         header?.invoke()
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // HARD CAP: the whole bottom tag panel (divider + hint row + preset chips) may
+        BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+            // HARD CAP: the whole bottom tag panel (divider + paddings + preset chips) may
             // never take more than half of the height available below the header. Excess
             // chips scroll vertically inside the panel, so the grid + PageBar keep at least
             // the other half instead of being squeezed into a sliver.
             val maxTagPanelHeight = maxHeight * 0.5f
             Column(Modifier.fillMaxSize()) {
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                     val density = LocalDensity.current
                     val pageBarHeight = 56.dp
                     val hPad = 6.dp
@@ -347,9 +347,11 @@ private fun MediaPagerContent(
                     val minCellWidth = 80.dp
                     val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
                     val labelHeight = labelLineHeight * 3f
-                    val gridHeight = (maxHeight - pageBarHeight).coerceAtLeast(0.dp)
+                    val showStrip =
+                        selectionMode || selectedPaths.isNotEmpty() || pendingAssignments.isNotEmpty()
+                    val gridMax = (maxHeight - pageBarHeight).coerceAtLeast(0.dp)
                     val contentWidth = (maxWidth - hPad - hPad).coerceAtLeast(1.dp)
-                    val contentHeight = (gridHeight - vPad - vPad).coerceAtLeast(0.dp)
+                    val contentHeight = (gridMax - vPad - vPad).coerceAtLeast(0.dp)
                     val columns = maxOf(
                         1,
                         ((contentWidth + hSpacing) / (minCellWidth + hSpacing)).toInt(),
@@ -369,11 +371,19 @@ private fun MediaPagerContent(
                         if (page != currentPage) page = currentPage
                     }
 
-                    Column(Modifier.fillMaxSize()) {
+                    // Hug math: the grid box only takes the height the rendered rows actually
+                    // need (never more than gridMax), so the PageBar moves up right under the
+                    // last grid row instead of leaving a dead strip between them.
+                    val gridHug = if (items.isEmpty()) {
+                        gridMax
+                    } else {
+                        (vPad * 2 + cellHeight * rows + vSpacing * (rows - 1)).coerceAtMost(gridMax)
+                    }
+                    Column(Modifier.fillMaxWidth()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(gridHeight)
+                                .height(gridHug)
                                 .clipToBounds(),
                         ) {
                             if (items.isEmpty()) {
@@ -404,6 +414,19 @@ private fun MediaPagerContent(
                                     onOpen = onOpen,
                                 )
                             }
+                            // Overlay: the strip floats in the label-whitespace zone under the
+                            // last grid row instead of consuming its own layout height, so the
+                            // row/column math above is unaffected.
+                            if (showStrip) {
+                                SelectionStatusStrip(
+                                    selectedCount = selectedPaths.size,
+                                    selectionMode = selectionMode,
+                                    pendingCount = pendingAssignments.size,
+                                    workspaceFilterActive = workspaceFilterActive,
+                                    onToggleWorkspace = { onToggleWorkspace?.invoke() },
+                                    modifier = Modifier.align(Alignment.BottomStart),
+                                )
+                            }
                         }
                         PageBar(
                             modifier = Modifier
@@ -413,9 +436,13 @@ private fun MediaPagerContent(
                             pageCount = pageCount,
                             confirmEnabled = !moving && pendingAssignments.isNotEmpty(),
                             pendingCount = pendingAssignments.size,
+                            selectedPendingCount = selectedPaths.count { it in pendingAssignments },
                             deleteEnabled = !moving && selectedPaths.isNotEmpty(),
                             selectedCount = selectedPaths.size,
+                            hasPending = pendingAssignments.isNotEmpty(),
                             onDelete = { showDeleteConfirm = true },
+                            onClearAllPending = onClearAllPending,
+                            onClearSelectedPending = onClearSelectedPending,
                             onConfirm = onConfirmAssignments,
                             onPage = { page = it.coerceIn(0, pageCount - 1) },
                             workspaceFilterActive = workspaceFilterActive,
@@ -424,18 +451,13 @@ private fun MediaPagerContent(
                     }
                 }
                 AlbumAssignment(
+                    modifier = Modifier.fillMaxWidth(),
                     selectedCount = selectedPaths.size,
-                    selectedPendingCount = selectedPaths.count { it in pendingAssignments },
                     pendingCount = pendingAssignments.size,
                     pendingAlbums = pendingAlbums,
-                    selectionMode = selectionMode,
-                    allSelected = allSelected,
                     enabled = !moving,
-                    workspaceFilterActive = workspaceFilterActive,
                     maxPanelHeight = maxTagPanelHeight,
-                    onToggleSelectAll = onToggleSelectAll,
                     onAssignAlbum = onAssignAlbum,
-                    onCustomAlbum = onCustomAlbum,
                 )
             }
         }
@@ -476,6 +498,7 @@ private fun SourceFilterBar(
     onExitSelection: () -> Unit,
     workspaceFilterActive: Boolean = false,
     workspaceCount: Int = 0,
+    hasPending: Boolean = false,
     onToggleWorkspace: (() -> Unit)? = null,
 ) {
     Row(
@@ -510,7 +533,7 @@ private fun SourceFilterBar(
             if (onToggleWorkspace != null) {
                 SourceChip(
                     label = "工作区 $workspaceCount",
-                    selected = workspaceFilterActive,
+                    selected = workspaceFilterActive || hasPending,
                     onClick = onToggleWorkspace,
                     modifier = Modifier.testTag("top_workspace_chip"),
                 )
@@ -592,25 +615,146 @@ private fun shortSourceLabel(path: String): String {
     }
 }
 
+// Raised capsule in the status strip between the grid and the PageBar: shows the global
+// selected count (bold hero number, "primaryContainer" when > 0, muted when 0).
+@Composable
+private fun SelectionCountPill(count: Int, modifier: Modifier = Modifier) {
+    val active = count > 0
+    val container = if (active) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    }
+    val contentColor = if (active) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    }
+    val shape = RoundedCornerShape(50)
+    val unitStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+    )
+    Row(
+        modifier = modifier
+            .testTag("selection_count_pill")
+            .semantics(mergeDescendants = true) { contentDescription = "已选 $count 项" }
+            .height(22.dp)
+            .skeuoRaised(container, shape, if (active) 0.85f else 0.5f)
+            .skeuoFrame(shape)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(text = "已选", style = unitStyle, color = contentColor, maxLines = 1)
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 15.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = contentColor,
+            maxLines = 1,
+        )
+        Text(text = "项", style = unitStyle, color = contentColor, maxLines = 1)
+    }
+}
+
+// Compact status strip in the leftover gap between the last grid row and the PageBar:
+// selected-count pill + `待确认 N 项` chip (which also enters/exits the workspace view).
+// Pure status indicators — no instructional text.
+@Composable
+private fun SelectionStatusStrip(
+    selectedCount: Int,
+    selectionMode: Boolean,
+    pendingCount: Int,
+    workspaceFilterActive: Boolean,
+    onToggleWorkspace: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (selectionMode || selectedCount > 0) {
+            SelectionCountPill(selectedCount)
+        }
+        if (pendingCount > 0) {
+            PendingStatusChip(
+                count = pendingCount,
+                active = workspaceFilterActive,
+                onClick = onToggleWorkspace,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingStatusChip(
+    count: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val container = if (active) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val contentColor = if (active) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .testTag("pending_status_chip")
+            .semantics(mergeDescendants = true) { contentDescription = "待确认 $count 项" }
+            .height(22.dp)
+            .skeuoRaised(container, shape, 0.8f)
+            .skeuoFrame(shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "待确认 $count 项",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlbumAssignment(
+    modifier: Modifier = Modifier,
     selectedCount: Int,
-    selectedPendingCount: Int,
     pendingCount: Int,
     pendingAlbums: Set<String>,
-    selectionMode: Boolean,
-    allSelected: Boolean,
     enabled: Boolean,
-    workspaceFilterActive: Boolean = false,
     maxPanelHeight: Dp = Dp.Infinity,
-    onToggleSelectAll: () -> Unit,
     onAssignAlbum: (String) -> Unit,
-    onCustomAlbum: () -> Unit,
 ) {
-    // Hard cap for the whole panel (divider + hint row + paddings + chips viewport).
+    // Hard cap for the whole panel (divider + paddings + chips viewport).
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(max = maxPanelHeight),
     ) {
@@ -620,44 +764,6 @@ private fun AlbumAssignment(
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp, vertical = 3.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = when {
-                        workspaceFilterActive && selectedCount == 0 ->
-                            "临时工作区（内存）· 取消标签暂不离开，再点工作区按钮退出"
-                        selectedCount > 0 && selectedPendingCount > 0 ->
-                            "已选 $selectedCount 项 · 点相册加入 / 点原相册取消"
-                        selectedCount > 0 && pendingCount > 0 ->
-                            "已选 $selectedCount 项 · 点相册加入待移动（已有 $pendingCount 项）"
-                        selectedCount > 0 -> "已选 $selectedCount 项 · 点相册加入待移动"
-                        pendingCount > 0 -> "待确认 $pendingCount 项 · 点 ✓ 确认移动"
-                        else -> "点图片选择 · 点左下角预览 · 拖动多选"
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.30f),
-                            offset = Offset(0f, 1f),
-                            blurRadius = 1f,
-                        ),
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (selectionMode) {
-                    CompactTextAction(
-                        text = if (allSelected) "取消全选" else "全选",
-                        onClick = onToggleSelectAll,
-                    )
-                    CompactTextAction(text = "自定义", onClick = onCustomAlbum)
-                }
-            }
             // Only the preset chips scroll: the viewport takes the remaining capped height
             // (weight with fill = false so it wraps content when all chips fit) and scrolls
             // vertically once the FlowRow is taller than that remainder.
@@ -727,9 +833,13 @@ private fun AlbumChip(
 }
 
 @Composable
-private fun CompactTextAction(text: String, onClick: () -> Unit) {
+private fun CompactTextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .skeuoRaised(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 RoundedCornerShape(5.dp),
@@ -767,9 +877,13 @@ private fun PageBar(
     pageCount: Int,
     confirmEnabled: Boolean,
     pendingCount: Int,
+    selectedPendingCount: Int,
     deleteEnabled: Boolean,
     selectedCount: Int,
+    hasPending: Boolean,
     onDelete: () -> Unit,
+    onClearAllPending: () -> Unit = {},
+    onClearSelectedPending: () -> Unit = {},
     onConfirm: () -> Unit,
     onPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -789,6 +903,22 @@ private fun PageBar(
                 contentDescription = if (selectedCount > 0) "删除选中的 $selectedCount 项" else "删除",
                 modifier = Modifier.size(26.dp),
             )
+        }
+        if (pendingCount > 0) {
+            CompactTextAction(
+                text = "取消全部",
+                onClick = onClearAllPending,
+                modifier = Modifier.testTag("page_bar_clear_all_pending"),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        if (selectedPendingCount > 0) {
+            CompactTextAction(
+                text = "取消",
+                onClick = onClearSelectedPending,
+                modifier = Modifier.testTag("page_bar_clear_selected_pending"),
+            )
+            Spacer(Modifier.width(4.dp))
         }
         Row(
             modifier = Modifier
@@ -822,7 +952,7 @@ private fun PageBar(
             CompactIconButton(
                 onClick = onToggleWorkspace,
                 enabled = true,
-                selected = workspaceFilterActive,
+                selected = workspaceFilterActive || hasPending,
                 modifier = Modifier
                     .testTag("page_bar_workspace_button")
                     .semantics {

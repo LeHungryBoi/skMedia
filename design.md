@@ -30,4 +30,9 @@ Use restrained gradients, highlights, shadows, and texture to suggest physical d
 - Prefer low contrast and subtle opacity over obvious gradients or heavy shadows.
 - Preserve a consistent lighting direction and material appearance.
 
+## UI copy
+- Visible UI must not contain instructional or descriptive behavior text (no hints, tips, or "点图片选择…" style sentences).
+- Convey status with compact indicators only: the selected-count pill, the `待确认 N 项` chip, and highlighted workspace controls.
+- Behavior documentation lives in `README.md` and `ARCHITECTURE.md`, not on screen.
+
 **Guiding rule:** Light and depth should be perceptible without competing for attention.

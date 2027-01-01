@@ -326,14 +326,17 @@ class SkMediaViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update(::applyWorkspaceToggle)
     }
 
-    fun toggleSelectAll() {
+    /** Un-stage every pending assignment. Selected items stay selected; untagged items stay in the workspace until it is exited. */
+    fun clearAllPending() {
+        _uiState.update { it.copy(pendingAssignments = emptyMap()) }
+    }
+
+    /** Un-stage pending assignments for the currently selected paths only. */
+    fun clearPendingForSelection() {
+        val current = _uiState.value
+        if (current.selectedPaths.isEmpty()) return
         _uiState.update { state ->
-            val paths = state.displayedItems().map { it.path }.toSet()
-            val allSelected = paths.isNotEmpty() && state.selectedPaths.containsAll(paths)
-            state.copy(
-                selectionMode = true,
-                selectedPaths = if (allSelected) emptySet() else paths,
-            )
+            state.copy(pendingAssignments = state.pendingAssignments - state.selectedPaths)
         }
     }
 
