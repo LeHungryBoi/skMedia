@@ -78,7 +78,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -94,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import gay.fatty.skmedia.data.AlbumPresets
 import gay.fatty.skmedia.data.AudioFlagsSettings
@@ -371,6 +374,30 @@ private fun MediaPagerContent(
                     val currentPage = page.coerceIn(0, pageCount - 1)
                     LaunchedEffect(pageSize, pageCount, currentPage) {
                         if (page != currentPage) page = currentPage
+                    }
+
+                    // Warm Coil's memory cache for the neighboring pages so rapid
+                    // back-and-forth flips render instantly: prefill jobs are NOT tied to
+                    // composables, so they finish decoding even after the user has already
+                    // flipped away, and grid requests use the same explicit size so the
+                    // cache keys match exactly.
+                    val context = LocalContext.current
+                    val thumbPx = with(density) { cellWidth.roundToPx() }
+                    LaunchedEffect(currentPage, pageCount, items, thumbPx) {
+                        val loader = context.imageLoader
+                        for (neighbor in intArrayOf(currentPage - 1, currentPage + 1)) {
+                            if (neighbor < 0 || neighbor >= pageCount) continue
+                            val start = neighbor * pageSize
+                            for (item in items.subList(start, minOf(items.size, start + pageSize))) {
+                                loader.enqueue(
+                                    ImageRequest.Builder(context)
+                                        .data(File(item.path))
+                                        .size(thumbPx, thumbPx)
+                                        .crossfade(false)
+                                        .build(),
+                                )
+                            }
+                        }
                     }
 
                     // Hug math: the grid box only takes the height the rendered rows actually
@@ -893,14 +920,22 @@ private fun PageBar(
     onToggleWorkspace: (() -> Unit)? = null,
 ) {
     val tokens = remember(page, pageCount) { pageTokens(page, pageCount) }
-    val latestPage by rememberUpdatedState(page)
-    val latestPageCount by rememberUpdatedState(pageCount)
     val latestOnPage by rememberUpdatedState(onPage)
+    val scrub = remember { PageBarScrubState() }
+    val tokenPages = remember(tokens) { tokens.filterNotNull().toSet() }
+    val latestTokenPages by rememberUpdatedState(tokenPages)
+    val tokensScroll = rememberScrollState()
     Row(
         modifier = modifier
             .skeuoPanel(color = MaterialTheme.colorScheme.surface, intensity = 0.55f)
             .padding(horizontal = 4.dp)
-            .pageBarDragToPage({ latestPage }, { latestPageCount }, { latestOnPage(it) }),
+            .onGloballyPositioned { coords -> scrub.inputOriginX = coords.positionInRoot().x }
+            .pageBarScrubToToken(
+                state = { scrub },
+                validPages = { latestTokenPages },
+                scrollStrip = { tokensScroll.dispatchRawDelta(it) },
+                onPage = { latestOnPage(it) },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompactIconButton(onClick = onDelete, enabled = deleteEnabled) {
@@ -929,7 +964,11 @@ private fun PageBar(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(tokensScroll)
+                .onGloballyPositioned { coords ->
+                    scrub.stripLeft = coords.positionInRoot().x
+                    scrub.stripWidth = coords.size.width.toFloat()
+                },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -950,6 +989,7 @@ private fun PageBar(
                         number = token + 1,
                         selected = token == page,
                         onClick = { onPage(token) },
+                        onCenterX = { center -> scrub.centers[token] = center },
                     )
                 }
             }
@@ -1065,52 +1105,90 @@ private fun CompactIconButton(
     }
 }
 
-/** Horizontal drag distance required to move the pager by one page. Kept generous so taps and
- *  small jitters never flip the page. */
-private val PageDragPerPage = 56.dp
+/** Strip zone (from each strip edge) inside which dragging auto-scrolls the page-number
+ *  strip to reveal more tokens. */
+private val PageScrubEdgeZone = 24.dp
+
+/** Live geometry for [pageBarScrubToToken], refreshed via onGloballyPositioned callbacks.
+ *  Plain fields (not Compose state) on purpose: the gesture reads them on pointer events
+ *  without needing recomposition. */
+private class PageBarScrubState {
+    /** Left edge of the pointer-input area (same space as gesture positions + origin). */
+    var inputOriginX: Float = 0f
+    /** Left edge and width of the page-number strip, in root coordinates. */
+    var stripLeft: Float = 0f
+    var stripWidth: Float = 0f
+    /** 0-based page -> center X of its page-number button, in root coordinates. */
+    val centers = mutableMapOf<Int, Float>()
+}
 
 /**
- * Drag-to-pager gesture for the bottom PageBar: press anywhere on the bar and drag right to
- * step toward later pages, left toward earlier ones — one page per [PageDragPerPage] of
- * movement, so the current page follows the finger. Runs on [PointerEventPass.Initial] and
- * consumes movement once it activates, which both outranks the page-number strip's own
- * horizontal scroll and cancels accidental token clicks. Taps are unaffected: nothing is
- * consumed until the pointer travels past the system touch slop, so a plain tap still lands
- * on the pressed page-number/button.
+ * Finger-following page scrub for the bottom PageBar: while dragging, the page whose number
+ * token sits nearest the finger's X position becomes current immediately — the finger is ON
+ * a number, the pager IS that page (position-mapped, no accumulated-distance threshold and
+ * no desync). Sliding past either strip edge auto-scrolls the strip so pages beyond the
+ * currently visible tokens can be reached. Runs on [PointerEventPass.Initial] and consumes
+ * movement once it activates, which outranks the strip's own horizontal scroll and cancels
+ * accidental token clicks. Taps are unaffected: nothing is consumed until the pointer
+ * travels past the system touch slop, so a plain tap still lands on the pressed
+ * page-number/button.
  */
-private fun Modifier.pageBarDragToPage(
-    currentPage: () -> Int,
-    pageCount: () -> Int,
+private fun Modifier.pageBarScrubToToken(
+    state: () -> PageBarScrubState,
+    validPages: () -> Set<Int>,
+    scrollStrip: (Float) -> Float,
     onPage: (Int) -> Unit,
 ): Modifier = pointerInput(Unit) {
-    val perPagePx = PageDragPerPage.toPx()
+    val edgePx = PageScrubEdgeZone.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = false)
         var dragging = false
-        var dragAccum = 0f
-        var gesturePage = currentPage()
-        var lastX = down.position.x
+        var lastTarget = -1
         val slop = viewConfiguration.touchSlop
+
+        fun scrub(fingerRootX: Float) {
+            val s = state()
+            val valid = validPages()
+            if (valid.isEmpty()) return
+            var pendingShift = 0f
+            if (s.stripWidth > 0f) {
+                val rel = fingerRootX - s.stripLeft
+                pendingShift = when {
+                    rel > s.stripWidth - edgePx -> scrollStrip(rel - (s.stripWidth - edgePx))
+                    rel < edgePx -> scrollStrip(rel - edgePx)
+                    else -> 0f
+                }
+            }
+            if (s.centers.isEmpty()) return
+            var bestPage = -1
+            var bestDist = Float.MAX_VALUE
+            for ((page, center) in s.centers) {
+                if (page !in valid) continue
+                val dist = abs(center - pendingShift - fingerRootX)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestPage = page
+                }
+            }
+            if (bestPage >= 0 && bestPage != lastTarget) {
+                lastTarget = bestPage
+                onPage(bestPage)
+            }
+        }
+
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            val dx = change.position.x - lastX
-            lastX = change.position.x
             if (!dragging) {
-                dragAccum += dx
-                if (abs(dragAccum) > slop) {
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+                if (abs(dx) > slop && abs(dx) >= abs(dy)) {
                     dragging = true
-                    dragAccum = 0f
-                    gesturePage = currentPage()
+                    scrub(change.position.x + state().inputOriginX)
+                    change.consume()
                 }
             } else {
-                dragAccum += dx
-                val pages = (dragAccum / perPagePx).toInt()
-                if (pages != 0) {
-                    dragAccum -= pages * perPagePx
-                    gesturePage = (gesturePage + pages).coerceIn(0, pageCount() - 1)
-                    onPage(gesturePage)
-                }
+                scrub(change.position.x + state().inputOriginX)
                 change.consume()
             }
             if (!change.pressed) break
@@ -1123,6 +1201,7 @@ private fun PageNumberButton(
     number: Int,
     selected: Boolean,
     onClick: () -> Unit,
+    onCenterX: (Float) -> Unit = {},
 ) {
     val background = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     val contentColor = if (selected) {
@@ -1139,7 +1218,10 @@ private fun PageNumberButton(
         modifier = Modifier
             .size(width = 32.dp, height = 36.dp)
             .then(shapeModifier)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .onGloballyPositioned { coords ->
+                onCenterX(coords.positionInRoot().x + coords.size.width / 2f)
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1340,6 +1422,7 @@ private fun MediaPageGrid(
                             val item = pageItems[localIndex]
                             MediaThumbnail(
                                 item = item,
+                                cellWidth = cellWidth,
                                 selected = item.path in selectedPaths,
                                 selectionMode = selectionMode,
                                 pendingAlbum = pendingAssignments[item.path],
@@ -1365,12 +1448,14 @@ private fun MediaPageGrid(
 @Composable
 private fun MediaThumbnail(
     item: MediaItem,
+    cellWidth: Dp,
     selected: Boolean,
     selectionMode: Boolean,
     pendingAlbum: String?,
     blurMedia: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val thumbPx = with(LocalDensity.current) { cellWidth.roundToPx() }
     Column(
         modifier = modifier.clip(RoundedCornerShape(10.dp)),
     ) {
@@ -1388,6 +1473,11 @@ private fun MediaThumbnail(
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 blur = blurMedia,
+                // Explicit size + no crossfade: decodes are downscaled to the cell (fast,
+                // stable cache keys) and cached hits render instantly instead of fading
+                // back in from the gray placeholder on every page flip.
+                requestSize = IntSize(thumbPx, thumbPx),
+                crossfade = false,
                 modifier = Modifier.fillMaxSize(),
             )
             if (selected) {
@@ -1494,13 +1584,25 @@ fun BlurredMediaImage(
     contentScale: ContentScale,
     blur: Boolean,
     modifier: Modifier = Modifier,
+    requestSize: IntSize? = null,
+    crossfade: Boolean = true,
 ) {
+    val context = LocalContext.current
+    // Remembered request: a stable ImageRequest instance keeps Coil from restarting the
+    // load on every recomposition of the calling composable (selection toggles, pending
+    // label changes, page flips), which used to flash the gray placeholder back in.
+    val request = remember(path, requestSize, crossfade) {
+        val builder = ImageRequest.Builder(context)
+            .data(File(path))
+            .crossfade(crossfade)
+        if (requestSize != null) {
+            builder.size(requestSize.width, requestSize.height)
+        }
+        builder.build()
+    }
     Box(modifier = modifier) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(File(path))
-                .crossfade(true)
-                .build(),
+            model = request,
             contentDescription = contentDescription,
             contentScale = contentScale,
             modifier = Modifier
