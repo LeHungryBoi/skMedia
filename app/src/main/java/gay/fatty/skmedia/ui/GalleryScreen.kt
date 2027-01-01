@@ -1,12 +1,13 @@
 package gay.fatty.skmedia.ui
 
 import android.os.Build
-import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,9 +36,9 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ZoomIn
@@ -78,6 +81,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,8 +94,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import kotlinx.coroutines.delay
 import gay.fatty.skmedia.data.AlbumPresets
+import gay.fatty.skmedia.data.AudioFlagsSettings
 import gay.fatty.skmedia.data.MediaItem
 import gay.fatty.skmedia.data.MediaKind
 import gay.fatty.skmedia.data.MediaScanner
@@ -134,6 +140,7 @@ fun GalleryScreen(
     onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onToggleWorkspace: () -> Unit = {},
 ) {
     val activeSources = state.activeSources()
     MediaPagerContent(
@@ -143,7 +150,10 @@ fun GalleryScreen(
         selectionMode = state.selectionMode,
         moving = state.moving,
         blurMedia = state.blurMedia,
-        resetKey = state.selectedSource,
+        resetKey = Pair(state.selectedSource, state.workspaceFilterActive),
+        workspaceFilterActive = state.workspaceFilterActive,
+        workspaceCount = state.workspacePaths.size,
+        onToggleWorkspace = onToggleWorkspace,
         header = {
             if (activeSources.isNotEmpty()) {
                 SourceFilterBar(
@@ -155,11 +165,21 @@ fun GalleryScreen(
                     onRefresh = onRefresh,
                     selectionMode = state.selectionMode,
                     onExitSelection = onExitSelection,
+                    workspaceFilterActive = state.workspaceFilterActive,
+                    workspaceCount = state.workspacePaths.size,
+                    onToggleWorkspace = onToggleWorkspace,
                 )
             }
         },
         emptyContent = {
             when {
+                state.workspaceFilterActive -> EmptyState(
+                    icon = Icons.Default.FolderSpecial,
+                    title = "临时工作区是空的",
+                    subtitle = "给图片打上目标相册后，它们会先集中到这里（只存在内存，点「✓」才会真正移动文件）。",
+                    actionLabel = "退出临时工作区",
+                    onAction = onToggleWorkspace,
+                )
                 items.isEmpty() && state.loading -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -298,6 +318,9 @@ private fun MediaPagerContent(
     onCustomAlbum: () -> Unit,
     onConfirmAssignments: () -> Unit,
     onDeleteSelected: () -> Unit,
+    workspaceFilterActive: Boolean = false,
+    workspaceCount: Int = 0,
+    onToggleWorkspace: (() -> Unit)? = null,
 ) {
     val allSelected = items.isNotEmpty() && selectedPaths.containsAll(items.map { it.path })
     val pendingAlbums = remember(pendingAssignments) { pendingAssignments.values.toSet() }
@@ -308,100 +331,114 @@ private fun MediaPagerContent(
     Column(Modifier.fillMaxSize()) {
         header?.invoke()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (items.isEmpty()) {
-                Box(Modifier.fillMaxSize()) { emptyContent() }
-            } else {
-                val density = LocalDensity.current
-                val pageBarHeight = 56.dp
-                val hPad = 6.dp
-                val vPad = 2.dp
-                val hSpacing = 8.dp
-                val vSpacing = 3.dp
-                val minCellWidth = 80.dp
-                val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
-                val labelHeight = labelLineHeight * 3f
-                val gridHeight = (maxHeight - pageBarHeight).coerceAtLeast(0.dp)
-                val contentWidth = (maxWidth - hPad - hPad).coerceAtLeast(1.dp)
-                val contentHeight = (gridHeight - vPad - vPad).coerceAtLeast(0.dp)
-                val columns = maxOf(
-                    1,
-                    ((contentWidth + hSpacing) / (minCellWidth + hSpacing)).toInt(),
-                )
-                val cellWidth = (
-                    contentWidth - hSpacing * (columns - 1).toFloat()
-                    ) / columns.toFloat()
-                val cellHeight = cellWidth + 2.dp + labelHeight
-                val rows = maxOf(
-                    1,
-                    ((contentHeight + vSpacing) / (cellHeight + vSpacing)).toInt(),
-                )
-                val pageSize = columns * rows
-                val pageCount = maxOf(1, (items.size + pageSize - 1) / pageSize)
-                val currentPage = page.coerceIn(0, pageCount - 1)
-                val pageStart = currentPage * pageSize
-                val pageItems = items.subList(
-                    pageStart,
-                    minOf(items.size, pageStart + pageSize),
-                )
-                LaunchedEffect(pageSize, pageCount) {
-                    if (page != currentPage) page = currentPage
-                }
+            // HARD CAP: the whole bottom tag panel (divider + hint row + preset chips) may
+            // never take more than half of the height available below the header. Excess
+            // chips scroll vertically inside the panel, so the grid + PageBar keep at least
+            // the other half instead of being squeezed into a sliver.
+            val maxTagPanelHeight = maxHeight * 0.5f
+            Column(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val density = LocalDensity.current
+                    val pageBarHeight = 56.dp
+                    val hPad = 6.dp
+                    val vPad = 2.dp
+                    val hSpacing = 8.dp
+                    val vSpacing = 3.dp
+                    val minCellWidth = 80.dp
+                    val labelLineHeight = with(density) { THUMB_LINE_HEIGHT_SP.sp.toDp() }
+                    val labelHeight = labelLineHeight * 3f
+                    val gridHeight = (maxHeight - pageBarHeight).coerceAtLeast(0.dp)
+                    val contentWidth = (maxWidth - hPad - hPad).coerceAtLeast(1.dp)
+                    val contentHeight = (gridHeight - vPad - vPad).coerceAtLeast(0.dp)
+                    val columns = maxOf(
+                        1,
+                        ((contentWidth + hSpacing) / (minCellWidth + hSpacing)).toInt(),
+                    )
+                    val cellWidth = (
+                        contentWidth - hSpacing * (columns - 1).toFloat()
+                        ) / columns.toFloat()
+                    val cellHeight = cellWidth + 2.dp + labelHeight
+                    val rows = maxOf(
+                        1,
+                        ((contentHeight + vSpacing) / (cellHeight + vSpacing)).toInt(),
+                    )
+                    val pageSize = columns * rows
+                    val pageCount = maxOf(1, (items.size + pageSize - 1) / pageSize)
+                    val currentPage = page.coerceIn(0, pageCount - 1)
+                    LaunchedEffect(pageSize, pageCount, currentPage) {
+                        if (page != currentPage) page = currentPage
+                    }
 
-                Column(Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(gridHeight),
-                    ) {
-                        MediaPageGrid(
-                            pageItems = pageItems,
-                            pageStart = pageStart,
-                            columns = columns,
-                            rows = rows,
-                            cellWidth = cellWidth,
-                            cellHeight = cellHeight,
-                            hSpacing = hSpacing,
-                            vSpacing = vSpacing,
-                            hPad = hPad,
-                            vPad = vPad,
-                            selectedPaths = selectedPaths,
-                            pendingAssignments = pendingAssignments,
-                            selectionMode = selectionMode,
-                            blurMedia = blurMedia,
-                            onSelectPaths = onSelectPaths,
-                            onToggleSelect = onToggleSelect,
-                            onOpen = onOpen,
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(gridHeight)
+                                .clipToBounds(),
+                        ) {
+                            if (items.isEmpty()) {
+                                Box(Modifier.fillMaxSize()) { emptyContent() }
+                            } else {
+                                val pageStart = currentPage * pageSize
+                                val pageItems = items.subList(
+                                    pageStart,
+                                    minOf(items.size, pageStart + pageSize),
+                                )
+                                MediaPageGrid(
+                                    pageItems = pageItems,
+                                    pageStart = pageStart,
+                                    columns = columns,
+                                    rows = rows,
+                                    cellWidth = cellWidth,
+                                    cellHeight = cellHeight,
+                                    hSpacing = hSpacing,
+                                    vSpacing = vSpacing,
+                                    hPad = hPad,
+                                    vPad = vPad,
+                                    selectedPaths = selectedPaths,
+                                    pendingAssignments = pendingAssignments,
+                                    selectionMode = selectionMode,
+                                    blurMedia = blurMedia,
+                                    onSelectPaths = onSelectPaths,
+                                    onToggleSelect = onToggleSelect,
+                                    onOpen = onOpen,
+                                )
+                            }
+                        }
+                        PageBar(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(pageBarHeight),
+                            page = currentPage,
+                            pageCount = pageCount,
+                            confirmEnabled = !moving && pendingAssignments.isNotEmpty(),
+                            pendingCount = pendingAssignments.size,
+                            deleteEnabled = !moving && selectedPaths.isNotEmpty(),
+                            selectedCount = selectedPaths.size,
+                            onDelete = { showDeleteConfirm = true },
+                            onConfirm = onConfirmAssignments,
+                            onPage = { page = it.coerceIn(0, pageCount - 1) },
+                            workspaceFilterActive = workspaceFilterActive,
+                            onToggleWorkspace = onToggleWorkspace,
                         )
                     }
-                    PageBar(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(pageBarHeight),
-                        page = currentPage,
-                        pageCount = pageCount,
-                        confirmEnabled = !moving && pendingAssignments.isNotEmpty(),
-                        pendingCount = pendingAssignments.size,
-                        deleteEnabled = !moving && selectedPaths.isNotEmpty(),
-                        selectedCount = selectedPaths.size,
-                        onDelete = { showDeleteConfirm = true },
-                        onConfirm = onConfirmAssignments,
-                        onPage = { page = it },
-                    )
                 }
+                AlbumAssignment(
+                    selectedCount = selectedPaths.size,
+                    selectedPendingCount = selectedPaths.count { it in pendingAssignments },
+                    pendingCount = pendingAssignments.size,
+                    pendingAlbums = pendingAlbums,
+                    selectionMode = selectionMode,
+                    allSelected = allSelected,
+                    enabled = !moving,
+                    workspaceFilterActive = workspaceFilterActive,
+                    maxPanelHeight = maxTagPanelHeight,
+                    onToggleSelectAll = onToggleSelectAll,
+                    onAssignAlbum = onAssignAlbum,
+                    onCustomAlbum = onCustomAlbum,
+                )
             }
         }
-        AlbumAssignment(
-            selectedCount = selectedPaths.size,
-            selectedPendingCount = selectedPaths.count { it in pendingAssignments },
-            pendingCount = pendingAssignments.size,
-            pendingAlbums = pendingAlbums,
-            selectionMode = selectionMode,
-            allSelected = allSelected,
-            enabled = !moving,
-            onToggleSelectAll = onToggleSelectAll,
-            onAssignAlbum = onAssignAlbum,
-            onCustomAlbum = onCustomAlbum,
-        )
     }
 
     if (showDeleteConfirm) {
@@ -437,6 +474,9 @@ private fun SourceFilterBar(
     onRefresh: () -> Unit,
     selectionMode: Boolean,
     onExitSelection: () -> Unit,
+    workspaceFilterActive: Boolean = false,
+    workspaceCount: Int = 0,
+    onToggleWorkspace: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -464,14 +504,22 @@ private fun SourceFilterBar(
         ) {
             SourceChip(
                 label = "全部",
-                selected = selectedSource == null,
+                selected = !workspaceFilterActive && selectedSource == null,
                 onClick = { onSelect(null) },
             )
+            if (onToggleWorkspace != null) {
+                SourceChip(
+                    label = "工作区 $workspaceCount",
+                    selected = workspaceFilterActive,
+                    onClick = onToggleWorkspace,
+                    modifier = Modifier.testTag("top_workspace_chip"),
+                )
+            }
             sources.forEach { source ->
                 val count = media.count { it.sourceRoot == source }
                 SourceChip(
                     label = "${shortSourceLabel(source)} $count",
-                    selected = selectedSource == source,
+                    selected = !workspaceFilterActive && selectedSource == source,
                     onClick = { onSelect(source) },
                 )
             }
@@ -505,6 +553,7 @@ private fun SourceChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val container = if (selected) {
         MaterialTheme.colorScheme.primaryContainer
@@ -517,7 +566,7 @@ private fun SourceChip(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .skeuoRaised(container, RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 3.dp),
@@ -553,64 +602,88 @@ private fun AlbumAssignment(
     selectionMode: Boolean,
     allSelected: Boolean,
     enabled: Boolean,
+    workspaceFilterActive: Boolean = false,
+    maxPanelHeight: Dp = Dp.Infinity,
     onToggleSelectAll: () -> Unit,
     onAssignAlbum: (String) -> Unit,
     onCustomAlbum: () -> Unit,
 ) {
-    RecessedDivider()
+    // Hard cap for the whole panel (divider + hint row + paddings + chips viewport).
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+            .heightIn(max = maxPanelHeight),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        RecessedDivider()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 3.dp),
         ) {
-            Text(
-                text = when {
-                    selectedCount > 0 && selectedPendingCount > 0 ->
-                        "已选 $selectedCount 项 · 点相册加入 / 点原相册取消"
-                    selectedCount > 0 && pendingCount > 0 ->
-                        "已选 $selectedCount 项 · 点相册加入待移动（已有 $pendingCount 项）"
-                    selectedCount > 0 -> "已选 $selectedCount 项 · 点相册加入待移动"
-                    pendingCount > 0 -> "待确认 $pendingCount 项 · 点 ✓ 确认移动"
-                    else -> "点图片选择 · 点左下角预览 · 拖动多选"
-                },
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.30f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 1f,
+            Row(
+                modifier = Modifier.fillMaxWidth().height(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when {
+                        workspaceFilterActive && selectedCount == 0 ->
+                            "临时工作区（内存）· 取消标签暂不离开，再点工作区按钮退出"
+                        selectedCount > 0 && selectedPendingCount > 0 ->
+                            "已选 $selectedCount 项 · 点相册加入 / 点原相册取消"
+                        selectedCount > 0 && pendingCount > 0 ->
+                            "已选 $selectedCount 项 · 点相册加入待移动（已有 $pendingCount 项）"
+                        selectedCount > 0 -> "已选 $selectedCount 项 · 点相册加入待移动"
+                        pendingCount > 0 -> "待确认 $pendingCount 项 · 点 ✓ 确认移动"
+                        else -> "点图片选择 · 点左下角预览 · 拖动多选"
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.30f),
+                            offset = Offset(0f, 1f),
+                            blurRadius = 1f,
+                        ),
                     ),
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (selectionMode) {
-                CompactTextAction(
-                    text = if (allSelected) "取消全选" else "全选",
-                    onClick = onToggleSelectAll,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                CompactTextAction(text = "自定义", onClick = onCustomAlbum)
+                if (selectionMode) {
+                    CompactTextAction(
+                        text = if (allSelected) "取消全选" else "全选",
+                        onClick = onToggleSelectAll,
+                    )
+                    CompactTextAction(text = "自定义", onClick = onCustomAlbum)
+                }
             }
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            AlbumPresets.albums.forEach { album ->
-                AlbumChip(
-                    name = album,
-                    enabled = enabled && selectedCount > 0,
-                    selected = album in pendingAlbums,
-                    onClick = { onAssignAlbum(album) },
-                )
+            // Only the preset chips scroll: the viewport takes the remaining capped height
+            // (weight with fill = false so it wraps content when all chips fit) and scrolls
+            // vertically once the FlowRow is taller than that remainder.
+            val chipScrollState = rememberScrollState()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(chipScrollState),
+            ) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AlbumPresets.albums.forEach { album ->
+                        AlbumChip(
+                            name = album,
+                            enabled = enabled && selectedCount > 0,
+                            selected = album in pendingAlbums,
+                            onClick = { onAssignAlbum(album) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -700,6 +773,8 @@ private fun PageBar(
     onConfirm: () -> Unit,
     onPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    workspaceFilterActive: Boolean = false,
+    onToggleWorkspace: (() -> Unit)? = null,
 ) {
     val tokens = remember(page, pageCount) { pageTokens(page, pageCount) }
     Row(
@@ -716,7 +791,9 @@ private fun PageBar(
             )
         }
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -740,6 +817,25 @@ private fun PageBar(
                     )
                 }
             }
+        }
+        if (onToggleWorkspace != null) {
+            CompactIconButton(
+                onClick = onToggleWorkspace,
+                enabled = true,
+                selected = workspaceFilterActive,
+                modifier = Modifier
+                    .testTag("page_bar_workspace_button")
+                    .semantics {
+                        stateDescription = if (workspaceFilterActive) "已开启" else "已关闭"
+                    },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FolderSpecial,
+                    contentDescription = "临时工作区",
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(4.dp))
         }
         CompactIconButton(onClick = { onPage(page - 1) }, enabled = page > 0) {
             Icon(
@@ -802,21 +898,25 @@ private fun ConfirmButton(
 private fun CompactIconButton(
     onClick: () -> Unit,
     enabled: Boolean,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val container = if (enabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-    } else {
-        // Keep a visible muted disc so disabled paging buttons never melt into the background.
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+    val container = when {
+        selected && enabled -> MaterialTheme.colorScheme.primaryContainer
+        enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        else -> {
+            // Keep a visible muted disc so disabled paging buttons never melt into the background.
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+        }
     }
-    val contentTint = if (enabled) {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f)
+    val contentTint = when {
+        selected && enabled -> MaterialTheme.colorScheme.onPrimaryContainer
+        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f)
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(42.dp)
             .skeuoRaised(container, CircleShape, if (enabled) 0.75f else 0.5f)
             .skeuoFrame(CircleShape)
@@ -1324,6 +1424,7 @@ fun EmptyState(
 fun MediaViewerOverlay(
     request: ViewerRequest,
     blurMedia: Boolean,
+    audioFlags: AudioFlagsSettings = AudioFlagsSettings(),
     onDismiss: () -> Unit,
 ) {
     val index = request.startIndex.coerceIn(0, maxOf(0, request.items.lastIndex))
@@ -1380,7 +1481,7 @@ fun MediaViewerOverlay(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        VideoPlayer(path = item.path)
+                        VideoPlayer(path = item.path, audioFlags = audioFlags)
                     }
                 }
             }
@@ -1388,109 +1489,3 @@ fun MediaViewerOverlay(
     }
 }
 
-@Composable
-private fun VideoPlayer(path: String) {
-    val context = LocalContext.current
-    var isPlaying by remember(path) { mutableStateOf(true) }
-    var duration by remember(path) { mutableIntStateOf(0) }
-    var position by remember(path) { mutableIntStateOf(0) }
-    var scrubPosition by remember(path) { mutableStateOf<Float?>(null) }
-    val videoView = remember(path) {
-        VideoView(context).apply {
-            keepScreenOn = true
-            isFocusable = false
-            isFocusableInTouchMode = false
-            setOnPreparedListener { player ->
-                player.isLooping = false
-                duration = player.duration.coerceAtLeast(0)
-                start()
-                isPlaying = true
-            }
-            setOnCompletionListener {
-                isPlaying = false
-                position = duration
-            }
-            setVideoPath(path)
-        }
-    }
-    DisposableEffect(videoView) {
-        onDispose { runCatching { videoView.stopPlayback() } }
-    }
-    LaunchedEffect(videoView, isPlaying) {
-        while (isPlaying) {
-            position = runCatching { videoView.currentPosition }.getOrDefault(0)
-            delay(500)
-        }
-    }
-    Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            val shownPosition = scrubPosition ?: position.toFloat()
-            Slider(
-                value = shownPosition.coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
-                onValueChange = { scrubPosition = it },
-                valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                onValueChangeFinished = {
-                    scrubPosition?.let { value ->
-                        runCatching { videoView.seekTo(value.toInt()) }
-                        position = value.toInt()
-                    }
-                    scrubPosition = null
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        val currentlyPlaying = runCatching { videoView.isPlaying }.getOrDefault(false)
-                        if (currentlyPlaying) {
-                            runCatching { videoView.pause() }
-                            isPlaying = false
-                        } else {
-                            val atEnd = duration > 0 && position >= duration
-                            if (atEnd) {
-                                runCatching { videoView.seekTo(0) }
-                                position = 0
-                            }
-                            runCatching { videoView.start() }
-                            isPlaying = true
-                        }
-                    },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) "暂停" else "播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Text(
-                    text = "${formatVideoTime(scrubPosition?.toInt() ?: position)} / ${formatVideoTime(duration)}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                    ),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-internal fun formatVideoTime(millis: Int): String {
-    val totalSeconds = millis.coerceAtLeast(0) / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
-}

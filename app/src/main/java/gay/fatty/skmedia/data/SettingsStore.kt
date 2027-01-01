@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -15,6 +16,7 @@ data class AppSettings(
     val albumRoot: String,
     val blurMedia: Boolean = false,
     val simulatedMediaEnabled: Boolean = false,
+    val audioFlags: AudioFlagsSettings = AudioFlagsSettings(),
 ) {
     companion object {
         const val ROOT_FOLDER_NAME = "skMedia"
@@ -39,6 +41,9 @@ class SettingsStore(private val context: Context) {
     private val albumRootKey = stringPreferencesKey("album_root")
     private val blurMediaKey = booleanPreferencesKey("blur_media")
     private val simulatedMediaEnabledKey = booleanPreferencesKey("simulated_media_enabled")
+    private val otherMediaAudioPolicyKey = stringPreferencesKey("other_media_audio_policy")
+    private val mixPlaybackVolumeKey = floatPreferencesKey("mix_playback_volume")
+    private val muteOnOpenNoOtherMediaKey = booleanPreferencesKey("mute_on_open_no_other_media")
 
     private val defaults = AppSettings.defaults(
         runCatching { Environment.getExternalStorageDirectory().absolutePath }.getOrNull()
@@ -54,12 +59,39 @@ class SettingsStore(private val context: Context) {
         val blurMedia = prefs[blurMediaKey] ?: defaults.blurMedia
         val simulatedMediaEnabled =
             prefs[simulatedMediaEnabledKey] ?: defaults.simulatedMediaEnabled
+        val otherMediaPolicy = prefs[otherMediaAudioPolicyKey]?.let { raw ->
+            runCatching { OtherMediaAudioPolicy.valueOf(raw) }.getOrNull()
+        } ?: defaults.audioFlags.otherMediaPolicy
+        val mixVolume = prefs[mixPlaybackVolumeKey]
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(MIN_MIX_VOLUME, MAX_MIX_VOLUME)
+            ?: defaults.audioFlags.mixVolume
+        val muteOnOpenNoOtherMedia =
+            prefs[muteOnOpenNoOtherMediaKey] ?: defaults.audioFlags.muteOnOpenWhenNoOtherMedia
         return AppSettings(
             sources = sources,
             albumRoot = albumRoot,
             blurMedia = blurMedia,
             simulatedMediaEnabled = simulatedMediaEnabled,
+            audioFlags = AudioFlagsSettings(
+                otherMediaPolicy = otherMediaPolicy,
+                mixVolume = mixVolume,
+                muteOnOpenWhenNoOtherMedia = muteOnOpenNoOtherMedia,
+            ),
         )
+    }
+
+    suspend fun saveAudioFlags(audioFlags: AudioFlagsSettings) {
+        val mixVolume = if (audioFlags.mixVolume.isFinite()) {
+            audioFlags.mixVolume.coerceIn(MIN_MIX_VOLUME, MAX_MIX_VOLUME)
+        } else {
+            DEFAULT_MIX_VOLUME
+        }
+        context.settingsDataStore.edit { preferences ->
+            preferences[otherMediaAudioPolicyKey] = audioFlags.otherMediaPolicy.name
+            preferences[mixPlaybackVolumeKey] = mixVolume
+            preferences[muteOnOpenNoOtherMediaKey] = audioFlags.muteOnOpenWhenNoOtherMedia
+        }
     }
 
     suspend fun saveSources(sources: List<String>) {

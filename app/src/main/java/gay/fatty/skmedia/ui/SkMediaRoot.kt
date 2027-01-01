@@ -48,6 +48,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     var viewerRequest by remember { mutableStateOf<ViewerRequest?>(null) }
     var showCustomAlbumDialog by remember { mutableStateOf(false) }
+    var showFlagsScreen by remember { mutableStateOf(false) }
 
     val selectionMode = state.selectionMode
     val displayed = state.displayedItems()
@@ -61,7 +62,8 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
     }
 
     BackHandler(
-        enabled = viewerRequest == null && (state.screen !is Screen.Gallery || selectionMode),
+        enabled = !showFlagsScreen && viewerRequest == null &&
+            (state.screen !is Screen.Gallery || selectionMode || state.workspaceFilterActive),
     ) {
         viewModel.goBack()
     }
@@ -111,6 +113,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onCustomAlbum = { showCustomAlbumDialog = true },
                         onConfirmAssignments = viewModel::confirmPendingAssignments,
                         onDeleteSelected = viewModel::deleteSelectedMedia,
+                        onToggleWorkspace = viewModel::toggleWorkspaceFilter,
                     )
                     is Screen.AlbumDetail -> AlbumDetailScreen(
                         state = state,
@@ -142,6 +145,7 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
                         onToggleBlur = viewModel::setBlurMedia,
                         onToggleSimulatedMedia = viewModel::setSimulatedMediaEnabled,
                         onResetSimulatedMedia = viewModel::resetSimulatedMedia,
+                        onOpenFlags = { showFlagsScreen = true },
                     )
                 }
                 if (state.moving) {
@@ -170,7 +174,19 @@ fun SkMediaRoot(viewModel: SkMediaViewModel) {
             MediaViewerOverlay(
                 request = request,
                 blurMedia = state.blurMedia,
+                audioFlags = state.audioFlags,
                 onDismiss = { viewerRequest = null },
+            )
+        }
+
+        if (showFlagsScreen) {
+            FlagsScreen(
+                initialFlags = state.audioFlags,
+                onDismiss = { showFlagsScreen = false },
+                onConfirm = { audioFlags ->
+                    viewModel.saveAudioFlags(audioFlags)
+                    showFlagsScreen = false
+                },
             )
         }
     }

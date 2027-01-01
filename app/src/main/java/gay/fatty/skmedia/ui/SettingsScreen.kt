@@ -15,7 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -34,6 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import gay.fatty.skmedia.BuildConfig
@@ -51,6 +56,7 @@ fun SettingsScreen(
     onToggleBlur: (Boolean) -> Unit,
     onToggleSimulatedMedia: (Boolean) -> Unit,
     onResetSimulatedMedia: () -> Unit,
+    onOpenFlags: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var rootInput by remember(state.albumRoot) { mutableStateOf(state.albumRoot) }
@@ -212,6 +218,40 @@ fun SettingsScreen(
                         newSource = ""
                     }
                 }) { Text("添加") }
+            }
+        }
+
+        Card(
+            onClick = onOpenFlags,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "实验开关" }
+                .testTag("settings_flags_card"),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Flag,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Flags / 实验开关", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "调整视频默认静音、其他媒体并存时的音频策略与混音音量默认值。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
